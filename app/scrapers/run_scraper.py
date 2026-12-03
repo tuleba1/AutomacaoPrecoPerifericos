@@ -14,6 +14,8 @@ except ImportError:
     from site_factory import SiteFactory
 
 from scrapers.base.BaseScraper import BaseScraper
+from scrapers.pichau.perifericos_execucao import PichauPerifericosExecucao
+from scrapers.pichau.templates.perifericos import PichauPerifericosTemplate
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,21 @@ PRODUCTS_SEARCH = getattr(
 
 def _executar_fluxo(scraper: BaseScraper, produto: str) -> dict:
     logger.info("Iniciando fluxo de %s para %s", settings.SITES_ENABLED, produto)
+
+    if isinstance(scraper, PichauPerifericosTemplate):
+        logger.info("Fluxo Pichau Periféricos com persistência habilitada")
+        resultado = PichauPerifericosExecucao().executar(scraper, produto)
+        if resultado.get("status") == "OK":
+            logger.info(
+                "Fluxo Pichau finalizado | produto=%s | itens=%s | descartados=%s",
+                produto,
+                resultado.get("itens_coletados", 0),
+                resultado.get("descartados", 0),
+            )
+        else:
+            logger.error("Fluxo Pichau interrompido: %s", resultado.get("erro"))
+        return resultado
+
     resultado = scraper.executar_extracao(produto)
     for nome_etapa, etapa in resultado.get("etapas", {}).items():
         pendente = " (não executada)" if not etapa.get("executada", True) else ""
