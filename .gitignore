@@ -1,2 +1,33 @@
+# Ambiente e secrets
 .env
-Requirements.txt
+venv/
+.venv/
+env/
+app.conf
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Testes e ferramentas
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# IDE e SO
+.idea/
+.vscode/*
+!.vscode/launch.json*
+!.vscode/launch.json*
+!.vscode/launch.json
+*.swp
+Thumbs.db
+.DS_Store

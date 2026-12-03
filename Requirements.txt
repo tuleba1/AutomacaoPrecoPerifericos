@@ -1,0 +1,15 @@
+playwright
+requests
+sqlalchemy
+psycopg2-binary
+fastapi
+uvicorn[standard]
+python-dotenv
+pydantic
+alembic
+beautifulsoup4
+ 
+# Fase 2 (LLM) - deixe comentado ate integrar
+# langchain==0.3.1
+# langchain-community==0.3.1
+# llama-index==0.11.14
