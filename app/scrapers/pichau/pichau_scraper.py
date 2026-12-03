@@ -4,7 +4,10 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 import requests
 
-from scrapers.base.BaseScraper import BaseScraper
+try:
+    from scrapers.base.BaseScraper import BaseScraper
+except ImportError:
+    from app.scrapers.base.BaseScraper import BaseScraper
 
 
 class PichauScraper(BaseScraper):
