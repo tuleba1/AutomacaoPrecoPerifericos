@@ -1,3 +1,4 @@
+import os
 import re
 import unicodedata
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
@@ -5,7 +6,25 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 from bs4 import BeautifulSoup
 import requests
 
-from scrapers.pichau.pichau_scraper import PichauScraper
+try:
+    from scrapers.pichau.pichau_scraper import PichauScraper
+except ImportError:
+    from app.scrapers.pichau.pichau_scraper import PichauScraper
+
+try:
+    from scrapers.pichau.produto_utils import (
+        ProdutoColetado,
+        inferir_marca,
+        parse_preco_brl,
+        truncar_texto,
+    )
+except ImportError:
+    from app.scrapers.pichau.produto_utils import (
+        ProdutoColetado,
+        inferir_marca,
+        parse_preco_brl,
+        truncar_texto,
+    )
 
 from .base import validar_rota
 
@@ -13,7 +32,10 @@ from .base import validar_rota
 class PichauPerifericosTemplate(PichauScraper):
     def __init__(self):
         super().__init__()
-        self.max_paginas = 3
+        try:
+            self.max_paginas = int(os.getenv("PICHAU_MAX_PAGINAS", "30"))
+        except ValueError:
+            self.max_paginas = 30
         self.tamanho_pagina = 200
         self._paginas_pesquisa: list[requests.Response] = []
         self._html_paginas_pesquisa: list[str] = []
@@ -232,6 +254,59 @@ class PichauPerifericosTemplate(PichauScraper):
     def obter_html_paginas(self) -> list[str]:
         return list(self._html_paginas_pesquisa)
 
+    def extrair_produtos(self) -> tuple[list[ProdutoColetado], int]:
+        html_paginas = self.obter_html_paginas()
+        if not html_paginas and self._resultado_busca is not None:
+            html_paginas = [self._resultado_busca.text]
+
+        produtos: list[ProdutoColetado] = []
+        descartados = 0
+
+        for indice, html in enumerate(html_paginas, start=1):
+            soup = BeautifulSoup(html, "html.parser")
+            cards = soup.select("a[data-cy='list-product']")
+            self.logger.info(
+                "Extraindo produtos da pÃ¡gina %s | cards=%s",
+                indice,
+                len(cards),
+            )
+
+            for card in cards:
+                nome_tag = card.select_one("h2[class*='product_info_title']") or card.select_one("h2")
+                nome = truncar_texto(nome_tag.get_text(" ", strip=True) if nome_tag else "", 255)
+
+                preco_tag = card.select_one("[class*='price_vista']") or card.select_one(
+                    "[class*='price_total']"
+                )
+                preco_texto = preco_tag.get_text(" ", strip=True) if preco_tag else ""
+                preco = parse_preco_brl(preco_texto)
+
+                if not nome or preco is None:
+                    descartados += 1
+                    continue
+
+                marca = inferir_marca(nome)
+                produtos.append(
+                    ProdutoColetado(
+                        nome_produto=nome,
+                        marca=truncar_texto(marca, 100) or None,
+                        preco=preco,
+                    )
+                )
+
+        deduplicados = list(
+            {
+                (produto.nome_produto, produto.marca, produto.preco): produto
+                for produto in produtos
+            }.values()
+        )
+        self.logger.info(
+            "ExtraÃ§Ã£o finalizada | itens_vÃ¡lidos=%s | itens_descartados=%s",
+            len(deduplicados),
+            descartados,
+        )
+        return deduplicados, descartados
+
     def pesquisar_produto(self, produto: str) -> requests.Response:
         paginas = self._coletar_paginas_resultado(produto)
         if not paginas:
@@ -240,6 +315,7 @@ class PichauPerifericosTemplate(PichauScraper):
         self._paginas_pesquisa = paginas
         self._html_paginas_pesquisa = [pagina.text for pagina in paginas]
         resposta_consolidada = self._consolidar_paginas_em_resposta(paginas)
+        self._resultado_busca = resposta_consolidada
         self.logger.info(
             "Pesquisa consolidada em aba Ãºnica | pÃ¡ginas=%s | url_base=%s",
             len(paginas),
