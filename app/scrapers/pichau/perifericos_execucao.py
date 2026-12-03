@@ -63,6 +63,7 @@ class PichauPerifericosExecucao:
         etapa = "validacao_site"
         itens_coletados = 0
         descartados = 0
+        catalogo_inseridos = 0
         mensagem_erro = None
         status = "sucesso"
 
@@ -126,11 +127,26 @@ class PichauPerifericosExecucao:
                 data_pesquisa=data_pesquisa,
                 produtos=produtos,
             )
-            itens_coletados = self.repository.persistir_pesquisa_e_resumo(
-                id_site=id_site,
-                id_tipo_produto=id_tipo_produto,
-                itens=itens,
-                data_pesquisa=data_pesquisa,
+            produtos_catalogo = [
+                {
+                    "nome_padrao": (item["nome_produto"] or "")[:255],
+                    "nome_marca": (item["marca"] or "")[:100],
+                }
+                for item in itens
+            ]
+            itens_coletados, catalogo_inseridos = (
+                self.repository.persistir_pesquisa_resumo_e_catalogo(
+                    id_site=id_site,
+                    id_tipo_produto=id_tipo_produto,
+                    itens=itens,
+                    data_pesquisa=data_pesquisa,
+                    produtos_catalogo=produtos_catalogo,
+                )
+            )
+            logger.info(
+                "Persistencia concluida | pesquisa_preco=%s | catalogo_novos=%s",
+                itens_coletados,
+                catalogo_inseridos,
             )
 
             status = "sucesso" if "sucesso" in enum_status else next(iter(enum_status))
@@ -174,6 +190,10 @@ class PichauPerifericosExecucao:
                 "acessar_pagina": {"status": "OK"},
                 "pesquisar_produto": {"status": "OK"},
                 "extrair_produtos": {"status": "OK"},
-                "persistencia": {"status": "OK", "inseridos": itens_coletados},
+                "persistencia": {
+                    "status": "OK",
+                    "inseridos": itens_coletados,
+                    "catalogo_inseridos": catalogo_inseridos,
+                },
             },
         }

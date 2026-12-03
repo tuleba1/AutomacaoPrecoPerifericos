@@ -148,14 +148,121 @@ class ScraperRepository:
             },
         )
 
-    def persistir_pesquisa_e_resumo(
+    @staticmethod
+    def _upsert_marcas(
+        session: Session,
+        nomes_marcas: list[str],
+    ) -> dict[str, int]:
+        marcas_normalizadas = []
+        for nome in nomes_marcas:
+            nome_limpo = (nome or "").strip()[:100]
+            if nome_limpo:
+                marcas_normalizadas.append(nome_limpo)
+
+        marcas_unicas = list(dict.fromkeys(marcas_normalizadas))
+        if not marcas_unicas:
+            return {}
+
+        insert_marca = text(
+            """
+            INSERT INTO public.marcas (nome_marca)
+            VALUES (:nome_marca)
+            ON CONFLICT (nome_marca)
+            DO NOTHING
+            """
+        )
+        session.execute(insert_marca, [{"nome_marca": nome} for nome in marcas_unicas])
+
+        select_marca = text(
+            """
+            SELECT id_marca
+            FROM public.marcas
+            WHERE nome_marca = :nome_marca
+            LIMIT 1
+            """
+        )
+        mapa: dict[str, int] = {}
+        for nome in marcas_unicas:
+            row = session.execute(select_marca, {"nome_marca": nome}).first()
+            if row:
+                mapa[nome] = int(row[0])
+        return mapa
+
+    @classmethod
+    def _upsert_produtos_catalogo(
+        cls,
+        session: Session,
+        id_tipo_produto: int,
+        produtos_catalogo: list[dict[str, str]],
+    ) -> int:
+        if not produtos_catalogo:
+            return 0
+
+        itens_normalizados: list[tuple[str, str]] = []
+        for item in produtos_catalogo:
+            nome_padrao = str(item.get("nome_padrao") or "").strip()[:255]
+            nome_marca = str(item.get("nome_marca") or "").strip()[:100]
+            if not nome_padrao or not nome_marca:
+                continue
+            itens_normalizados.append((nome_padrao, nome_marca))
+
+        itens_unicos = list(dict.fromkeys(itens_normalizados))
+        if not itens_unicos:
+            return 0
+
+        marcas_por_nome = cls._upsert_marcas(
+            session,
+            [nome_marca for _, nome_marca in itens_unicos],
+        )
+
+        insert_catalogo = text(
+            """
+            INSERT INTO public.produtos_catalogo (
+                nome_padrao,
+                id_tipo_produto,
+                id_marca
+            )
+            SELECT
+                :nome_padrao,
+                :id_tipo_produto,
+                :id_marca
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM public.produtos_catalogo
+                WHERE id_tipo_produto = :id_tipo_produto
+                  AND id_marca = :id_marca
+                  AND lower(nome_padrao) = lower(:nome_padrao)
+            )
+            """
+        )
+
+        inseridos = 0
+        for nome_padrao, nome_marca in itens_unicos:
+            id_marca = marcas_por_nome.get(nome_marca)
+            if id_marca is None:
+                continue
+            resultado = session.execute(
+                insert_catalogo,
+                {
+                    "nome_padrao": nome_padrao,
+                    "id_tipo_produto": id_tipo_produto,
+                    "id_marca": id_marca,
+                },
+            )
+            if resultado.rowcount and resultado.rowcount > 0:
+                inseridos += int(resultado.rowcount)
+
+        return inseridos
+
+    def persistir_pesquisa_resumo_e_catalogo(
         self,
         *,
         id_site: int,
         id_tipo_produto: int,
         itens: list[dict[str, str | Decimal | datetime | int | None]],
         data_pesquisa: datetime,
-    ) -> int:
+        produtos_catalogo: list[dict[str, str]] | None = None,
+    ) -> tuple[int, int]:
         with self._session_factory() as session:
             try:
                 quantidade = self._executar_insert_lote(session, itens)
@@ -166,11 +273,33 @@ class ScraperRepository:
                     quantidade=quantidade,
                     data_referencia=data_pesquisa,
                 )
+                catalogo_inseridos = self._upsert_produtos_catalogo(
+                    session,
+                    id_tipo_produto=id_tipo_produto,
+                    produtos_catalogo=produtos_catalogo or [],
+                )
                 session.commit()
-                return quantidade
+                return quantidade, catalogo_inseridos
             except Exception:
                 session.rollback()
                 raise
+
+    def persistir_pesquisa_e_resumo(
+        self,
+        *,
+        id_site: int,
+        id_tipo_produto: int,
+        itens: list[dict[str, str | Decimal | datetime | int | None]],
+        data_pesquisa: datetime,
+    ) -> int:
+        quantidade, _ = self.persistir_pesquisa_resumo_e_catalogo(
+            id_site=id_site,
+            id_tipo_produto=id_tipo_produto,
+            itens=itens,
+            data_pesquisa=data_pesquisa,
+            produtos_catalogo=None,
+        )
+        return quantidade
 
     def registrar_execucao(
         self,
