@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 CATEGORY_TEMPLATE_CATALOG: dict[str, dict[str, str]] = {
     "pichau": {
         "perifericos": "scrapers.pichau.templates.perifericos.PichauPerifericosTemplate",
-        "teclado": "scrapers.pichau.templates.hardware.PichauHardwareTemplate",
+        
     },
 }
 
@@ -29,15 +29,24 @@ PRODUCT_TEMPLATE_CATALOG = {
         "mousepads": "perifericos",
         "fone": "perifericos",
         "fones": "perifericos",
+        "fone-de-ouvido": "perifericos",
         "headset": "perifericos",
         "headsets": "perifericos",
         "microfone": "perifericos",
         "microfones": "perifericos",
-        "monitor": "perifericos",
+        "webcam": "perifericos",
+        "webcams": "perifericos",
+        "caixa": "perifericos",
+        "som": "perifericos",
+        "caixa-de-som": "perifericos",
+        "acessorio": "perifericos",
+        "acessorios": "perifericos",
+        "acessório": "perifericos",
+        "acessórios": "perifericos",
+        "monitores-gamer": "monitores",
         "periferico": "perifericos",
         "perifericos": "perifericos",
-        "teclado": "periferico",
-        "teclados": "periferico",
+        "teclado": "perifericos",
     },
 }
 

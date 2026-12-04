@@ -53,6 +53,17 @@ class PichauPerifericosTemplate(PichauScraper):
 
     def _montar_url_produto(self, produto: str) -> str:
         slug = self._normalizar_slug(produto)
+        # MAPEAMENTO_SLUG_PICHAU_PERIFERICOS: alguns endpoints usam nomes diferentes do termo buscado
+        slug = {
+            'fone': 'fone-de-ouvido',
+            'fones': 'fone-de-ouvido',
+            'headset': 'fone-de-ouvido',
+            'headsets': 'fone-de-ouvido',
+            'microfone': 'microfones',
+            'mousepads': 'mousepad',
+            'webcams': 'webcam',
+            'acessorio': 'acessorios',
+        }.get(slug, slug)
         if not slug:
             raise ValueError("Produto informado é vazio após normalização")
 
@@ -190,6 +201,24 @@ class PichauPerifericosTemplate(PichauScraper):
                 raise ValueError(
                     f"Bloqueio detectado na página {pagina} (HTTP {resposta.status_code})"
                 )
+
+            if resposta.status_code == 404:
+                if pagina == 1:
+                    self.logger.error(
+                        "Página %s retornou HTTP 404 em %s",
+                        pagina,
+                        resposta.url,
+                    )
+                    raise ValueError(
+                        f"Categoria não encontrada (HTTP 404) na página {pagina}: {resposta.url}"
+                    )
+
+                self.logger.info(
+                    "Paginação encerrada: página %s retornou HTTP 404 em %s",
+                    pagina,
+                    resposta.url,
+                )
+                break
 
             if resposta.status_code != 200:
                 self.logger.error(
