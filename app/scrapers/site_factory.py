@@ -1,4 +1,4 @@
-import importlib
+﻿import importlib
 import logging
 import sys
 from pathlib import Path
@@ -11,44 +11,18 @@ for caminho in (str(ROOT), str(APP_ROOT)):
 
 from config.sites import SITE_CATALOGO, SiteConfig, pegar_site, sites_habilitados
 from scrapers.base.BaseScraper import BaseScraper
+from database.repositories.scraper_repository import ScraperRepository
 
 logger = logging.getLogger(__name__)
 
 CATEGORY_TEMPLATE_CATALOG: dict[str, dict[str, str]] = {
     "pichau": {
         "perifericos": "scrapers.pichau.templates.perifericos.PichauPerifericosTemplate",
+        "hardware": "scrapers.pichau.templates.hardware.PichauHardwareTemplate",
         
     },
 }
 
-PRODUCT_TEMPLATE_CATALOG = {
-    "pichau": {
-        "mouse": "perifericos",
-        "mouses": "perifericos",
-        "mousepad": "perifericos",
-        "mousepads": "perifericos",
-        "fone": "perifericos",
-        "fones": "perifericos",
-        "fone-de-ouvido": "perifericos",
-        "headset": "perifericos",
-        "headsets": "perifericos",
-        "microfone": "perifericos",
-        "microfones": "perifericos",
-        "webcam": "perifericos",
-        "webcams": "perifericos",
-        "caixa": "perifericos",
-        "som": "perifericos",
-        "caixa-de-som": "perifericos",
-        "acessorio": "perifericos",
-        "acessorios": "perifericos",
-        "acessório": "perifericos",
-        "acessórios": "perifericos",
-        "monitores-gamer": "monitores",
-        "periferico": "perifericos",
-        "perifericos": "perifericos",
-        "teclado": "perifericos",
-    },
-}
 
 
 class SiteFactory:
@@ -105,15 +79,16 @@ class SiteFactory:
         cls, nome_site: str, produto: str
     ) -> BaseScraper | None:
         loja = nome_site.strip().lower()
-        termos = set(produto.casefold().split())
-        categorias = PRODUCT_TEMPLATE_CATALOG.get(loja, {})
-        categoria = next(
-            (categorias[termo] for termo in termos if termo in categorias),
-            None,
-        )
+        repo = ScraperRepository()
+        categoria = repo.obter_categoria_template_por_produto(produto)
         if categoria is None:
             return None
-        return cls.criar_template_categoria(loja, categoria)
+
+        categoria_limpa = categoria.strip().lower()
+        if not categoria_limpa:
+            return None
+
+        return cls.criar_template_categoria(loja, categoria_limpa)
 
     @classmethod
     def criar_sites_habilitados(cls) -> list[BaseScraper]:
@@ -122,3 +97,4 @@ class SiteFactory:
     @classmethod
     def disponiveis(cls) -> list[str]:
         return list(SITE_CATALOGO)
+

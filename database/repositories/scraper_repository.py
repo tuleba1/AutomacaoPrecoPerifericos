@@ -1,4 +1,6 @@
-from __future__ import annotations
+﻿from __future__ import annotations
+
+import os
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -64,6 +66,38 @@ class ScraperRepository:
                 if row:
                     return int(row[0])
         return None
+
+    def obter_categoria_template_por_produto(self, nome_produto: str) -> str | None:
+        produto_env = (os.getenv("TEMPLATE_PRODUTO") or "").strip()
+        nome_base = produto_env or nome_produto
+
+        termos = [termo for termo in nome_base.casefold().split() if termo]
+        if nome_base.strip():
+            termos.insert(0, nome_base.strip())
+
+        query = text(
+            """
+            SELECT categoria_template
+            FROM public.tipos_produto
+            WHERE ativo = TRUE
+              AND categoria_template IS NOT NULL
+              AND lower(tipo_produto) = lower(:tipo_produto)
+            LIMIT 1
+            """
+        )
+
+        with self._session_factory() as session:
+            for termo in termos:
+                row = session.execute(
+                    query,
+                    {"tipo_produto": termo},
+                ).first()
+                if row and row[0]:
+                    return str(row[0])
+
+        return None
+
+
 
     def valores_status_execucao(self) -> set[str]:
         query = text(
@@ -348,3 +382,10 @@ class ScraperRepository:
                 },
             )
             session.commit()
+
+
+
+
+
+
+
