@@ -12,20 +12,26 @@ except ImportError:
     from app.scrapers.pichau.pichau_scraper import PichauScraper
 
 try:
-    from scrapers.pichau.produto_utils import (
+    from scrapers.base.produto_utils import (
         ProdutoColetado,
         inferir_marca,
         parse_preco_brl,
         truncar_texto,
     )
 except ImportError:
-    from app.scrapers.pichau.produto_utils import (
+    from app.scrapers.base.produto_utils import (
         ProdutoColetado,
         inferir_marca,
         parse_preco_brl,
         truncar_texto,
     )
 
+try:
+    from scrapers.categorias import canonico as canonico_de
+except ImportError:
+    from app.scrapers.categorias import canonico as canonico_de
+
+from ..caminhos import caminho_categoria
 from .base import validar_rota
 
 
@@ -40,6 +46,7 @@ class PichauPerifericosTemplate(PichauScraper):
         self._paginas_pesquisa: list[requests.Response] = []
         self._html_paginas_pesquisa: list[str] = []
         self.status_bloqueio =  {403, 429, 503}
+        self.motivos_extracao: dict[str, int] = {}
 
     def validar_pagina(self, response: requests.Response) -> bool:
         return validar_rota(self, response)
@@ -51,7 +58,25 @@ class PichauPerifericosTemplate(PichauScraper):
         slug = re.sub(r"[^a-zA-Z0-9]+", "-", sem_acento.casefold()).strip("-")
         return slug
 
+    def _url_por_tabela(self, produto: str) -> str | None:
+        """URL pela tabela canonico x caminho; None se o termo nao e um tipo conhecido."""
+        canonico = canonico_de(produto)
+        if canonico is None:
+            return None
+        caminho = caminho_categoria(canonico)
+        if caminho is None:
+            raise ValueError(f"Categoria '{produto}' sem caminho confirmado na Pichau")
+        url_base = urlparse(self.url)
+        # preserva um eventual prefixo de path da URL base (ex.: /loja/perifericos)
+        prefixo = re.split(r"/(?:perifericos|hardware|monitores)(?:/|$)", url_base.path or "")[0]
+        return urlunparse(
+            (url_base.scheme, url_base.netloc, f"{prefixo.rstrip('/')}{caminho}", "", "", "")
+        )
+
     def _montar_url_produto(self, produto: str) -> str:
+        url_tabela = self._url_por_tabela(produto)
+        if url_tabela is not None:
+            return url_tabela
         slug = self._normalizar_slug(produto)
         # MAPEAMENTO_SLUG_PICHAU_PERIFERICOS: alguns endpoints usam nomes diferentes do termo buscado
         slug = {
@@ -290,6 +315,7 @@ class PichauPerifericosTemplate(PichauScraper):
 
         produtos: list[ProdutoColetado] = []
         descartados = 0
+        self.motivos_extracao = {}
 
         for indice, html in enumerate(html_paginas, start=1):
             soup = BeautifulSoup(html, "html.parser")
@@ -312,14 +338,21 @@ class PichauPerifericosTemplate(PichauScraper):
 
                 if not nome or preco is None:
                     descartados += 1
+                    esgotado = "esgotado" in card.get_text(" ", strip=True).casefold()
+                    motivo = "esgotado_sem_preco" if esgotado else "sem_nome_ou_preco"
+                    self.motivos_extracao[motivo] = self.motivos_extracao.get(motivo, 0) + 1
                     continue
 
                 marca = inferir_marca(nome)
+                href = card.get("href") or ""
+                url_produto = urljoin(self.url.rstrip("/") + "/", href) if href else None
                 produtos.append(
                     ProdutoColetado(
                         nome_produto=nome,
                         marca=truncar_texto(marca, 100) or None,
                         preco=preco,
+                        url=url_produto,
+                        disponivel=True,
                     )
                 )
 

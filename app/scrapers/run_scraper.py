@@ -14,8 +14,7 @@ except ImportError:
     from site_factory import SiteFactory
 
 from scrapers.base.BaseScraper import BaseScraper
-from scrapers.pichau.perifericos_execucao import PichauPerifericosExecucao
-from scrapers.pichau.templates.perifericos import PichauPerifericosTemplate
+from scrapers.base.execucao import ExecucaoPesquisa
 
 logger = logging.getLogger(__name__)
 
@@ -30,18 +29,21 @@ PRODUCTS_SEARCH = getattr(
 def _executar_fluxo(scraper: BaseScraper, produto: str) -> dict:
     logger.info("Iniciando fluxo de %s para %s", settings.SITES_ENABLED, produto)
 
-    if isinstance(scraper, PichauPerifericosTemplate):
-        logger.info("Fluxo Pichau Periféricos com persistência habilitada")
-        resultado = PichauPerifericosExecucao().executar(scraper, produto)
+    if callable(getattr(type(scraper), "extrair_produtos", None)):
+        # qualquer template de loja com extrair_produtos usa a execução genérica
+        logger.info("Fluxo %s com persistência habilitada", scraper.loja)
+        resultado = ExecucaoPesquisa(scraper.loja).executar(scraper, produto)
+        resultado.setdefault("loja", scraper.loja)
         if resultado.get("status") == "OK":
             logger.info(
-                "Fluxo Pichau finalizado | produto=%s | itens=%s | descartados=%s",
+                "Fluxo %s finalizado | produto=%s | itens=%s | descartados=%s",
+                scraper.loja,
                 produto,
                 resultado.get("itens_coletados", 0),
                 resultado.get("descartados", 0),
             )
         else:
-            logger.error("Fluxo Pichau interrompido: %s", resultado.get("erro"))
+            logger.error("Fluxo %s interrompido: %s", scraper.loja, resultado.get("erro"))
         return resultado
 
     resultado = scraper.executar_extracao(produto)
@@ -71,6 +73,15 @@ def _executar_fluxo(scraper: BaseScraper, produto: str) -> dict:
     return resultado
 
 
+def _executar_fluxo_seguro(scraper: BaseScraper, produto: str) -> dict:
+    """Falha de uma loja/categoria (ex.: anti-bot) nunca derruba as demais."""
+    try:
+        return _executar_fluxo(scraper, produto)
+    except Exception as erro:  # noqa: BLE001
+        logger.exception("Fluxo de %s falhou para %s", getattr(scraper, "loja", "?"), produto)
+        return {"status": "ERROR", "produto": produto, "erro": f"{type(erro).__name__}: {erro}"}
+
+
 def run(site_name: str | None = None) -> list[dict]:
     if site_name:
         scrapers = [SiteFactory.criar_site(site_name)]
@@ -93,7 +104,7 @@ def run(site_name: str | None = None) -> list[dict]:
                     type(fluxo).__name__,
                     PRODUCT_NAME,
                 )
-            resultados.append(_executar_fluxo(fluxo, PRODUCT_NAME))
+            resultados.append(_executar_fluxo_seguro(fluxo, PRODUCT_NAME))
             continue
 
         scraper_disponivel = scraper
@@ -118,7 +129,7 @@ def run(site_name: str | None = None) -> list[dict]:
                     "[OK] Template selecionado: %s",
                     type(fluxo).__name__,
                 )
-            resultados.append(_executar_fluxo(fluxo, produto_pesquisa))
+            resultados.append(_executar_fluxo_seguro(fluxo, produto_pesquisa))
     return resultados
 
 

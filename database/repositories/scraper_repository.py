@@ -19,6 +19,13 @@ class SiteInfo:
     ativo: bool
 
 
+try:
+    from app.scrapers.categorias import canonico as canonico_de
+except ImportError:  # pragma: no cover
+    def canonico_de(_valor):
+        return None
+
+
 class ScraperRepository:
     def __init__(self, session_factory=SessionLocal):
         self._session_factory = session_factory
@@ -70,6 +77,7 @@ class ScraperRepository:
     def obter_categoria_template_por_produto(self, nome_produto: str) -> str | None:
         produto_env = (os.getenv("TEMPLATE_PRODUTO") or "").strip()
         nome_base = produto_env or nome_produto
+        nome_base = canonico_de(nome_base) or nome_base
 
         termos = [termo for termo in nome_base.casefold().split() if termo]
         if nome_base.strip():
@@ -129,7 +137,10 @@ class ScraperRepository:
                 nome_produto,
                 marca,
                 preco,
-                data_pesquisa
+                data_pesquisa,
+                url_produto,
+                disponivel,
+                preco_original
             )
             VALUES (
                 :id_site,
@@ -137,10 +148,18 @@ class ScraperRepository:
                 :nome_produto,
                 :marca,
                 :preco,
-                :data_pesquisa
+                :data_pesquisa,
+                :url_produto,
+                :disponivel,
+                :preco_original
             )
             """
         )
+        # colunas opcionais (historico de precos): garante chaves em todos os itens
+        itens = [
+            {"url_produto": None, "disponivel": None, "preco_original": None, **item}
+            for item in itens
+        ]
         session.execute(query, itens)
         return len(itens)
 

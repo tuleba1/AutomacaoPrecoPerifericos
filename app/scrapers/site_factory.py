@@ -1,4 +1,4 @@
-﻿import importlib
+import importlib
 import logging
 import sys
 from pathlib import Path
@@ -9,7 +9,7 @@ for caminho in (str(ROOT), str(APP_ROOT)):
     if caminho not in sys.path:
         sys.path.insert(0, caminho)
 
-from config.sites import SITE_CATALOGO, SiteConfig, pegar_site, sites_habilitados
+from config.sites import SiteConfig, pegar_site, sites_disponiveis, sites_habilitados
 from scrapers.base.BaseScraper import BaseScraper
 from database.repositories.scraper_repository import ScraperRepository
 
@@ -19,10 +19,19 @@ CATEGORY_TEMPLATE_CATALOG: dict[str, dict[str, str]] = {
     "pichau": {
         "perifericos": "scrapers.pichau.templates.perifericos.PichauPerifericosTemplate",
         "hardware": "scrapers.pichau.templates.hardware.PichauHardwareTemplate",
-        
+        "monitores": "scrapers.pichau.templates.monitores.PichauMonitoresTemplate",
+    },
+    "kabum": {
+        "perifericos": "scrapers.kabum.templates.perifericos.KabumPerifericosTemplate",
+        "hardware": "scrapers.kabum.templates.hardware.KabumHardwareTemplate",
+        "monitores": "scrapers.kabum.templates.monitores.KabumMonitoresTemplate",
+    },
+    "terabyte": {
+        "perifericos": "scrapers.terabyte.templates.perifericos.TerabytePerifericosTemplate",
+        "hardware": "scrapers.terabyte.templates.hardware.TerabyteHardwareTemplate",
+        "monitores": "scrapers.terabyte.templates.monitores.TerabyteMonitoresTemplate",
     },
 }
-
 
 
 class SiteFactory:
@@ -96,5 +105,4 @@ class SiteFactory:
 
     @classmethod
     def disponiveis(cls) -> list[str]:
-        return list(SITE_CATALOGO)
-
+        return sites_disponiveis()
