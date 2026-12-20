@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Preços de Periféricos e Hardware · Pichau · Kabum · Terabyte</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◆</span>
+      <div>
+        <h1>Preços de Periféricos e Hardware</h1>
+        <p>Histórico diário de preços · Pichau, Kabum e Terabyte</p>
+      </div>
+    </div>
+    <form class="filters" id="filtros" autocomplete="off">
+      <div class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.9 10.6l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+        <input id="busca" type="search" placeholder="Buscar produto ou marca (ex.: logitech g203)" aria-label="Buscar produto">
+      </div>
+      <select id="filtro-loja" aria-label="Loja"><option value="">Todas as lojas</option></select>
+      <select id="filtro-categoria" aria-label="Categoria"><option value="">Todas as categorias</option></select>
+      <button type="button" id="atualizar" class="btn ghost" title="Recarregar dados">↻ Atualizar</button>
+    </form>
+  </header>
+
+  <main class="container">
+    <section class="kpis" id="kpis" aria-label="Indicadores">
+      <article class="kpi"><span class="kpi-label">Produtos monitorados</span><strong id="kpi-produtos">—</strong><small id="kpi-produtos-sub">preços recentes</small></article>
+      <article class="kpi"><span class="kpi-label">Lojas ativas</span><strong id="kpi-lojas">—</strong><small id="kpi-lojas-sub"></small></article>
+      <article class="kpi"><span class="kpi-label">Última coleta</span><strong id="kpi-coleta">—</strong><small id="kpi-coleta-sub"></small></article>
+      <article class="kpi accent"><span class="kpi-label">Maior queda (7 dias)</span><strong id="kpi-queda">—</strong><small id="kpi-queda-sub"></small></article>
+    </section>
+
+    <div class="abas" id="filtro-grupo" role="group" aria-label="Grupo de produtos">
+      <button type="button" class="aba ativo" data-grupo="">Todos</button>
+      <button type="button" class="aba" data-grupo="perifericos">Periféricos</button>
+      <button type="button" class="aba" data-grupo="hardware">Hardware</button>
+      <button type="button" class="aba" data-grupo="monitores">Monitores</button>
+    </div>
+
+    <aside class="panel" aria-labelledby="t-ranking">
+      <div class="panel-head"><h2 id="t-ranking">Menores preços por categoria</h2></div>
+      <div id="ranking" class="ranking"></div>
+    </aside>
+
+    <div class="grid">
+      <section class="panel" aria-labelledby="t-produtos">
+        <div class="panel-head">
+          <h2 id="t-produtos">Produtos <span class="count" id="total-produtos"></span></h2>
+          <label class="inline">Ordenar
+            <select id="ordem">
+              <option value="menor_preco">Menor preço</option>
+              <option value="maior_preco">Maior preço</option>
+              <option value="economia">Maior economia entre lojas</option>
+              <option value="lojas">Mais lojas</option>
+              <option value="nome">Nome (A–Z)</option>
+            </select>
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table class="tabela" id="tabela-produtos">
+            <thead><tr id="cabecalho"></tr></thead>
+            <tbody id="corpo"></tbody>
+          </table>
+          <div class="vazio" id="vazio" hidden>Nenhum produto encontrado para os filtros atuais.</div>
+        </div>
+        <nav class="paginacao" aria-label="Paginação">
+          <button class="btn ghost" id="anterior">← Anterior</button>
+          <span id="pagina-info"></span>
+          <button class="btn ghost" id="proxima">Próxima →</button>
+        </nav>
+      </section>
+
+    </div>
+
+    <section class="panel" aria-labelledby="t-exec">
+      <div class="panel-head"><h2 id="t-exec">Últimas execuções do scraper</h2></div>
+      <div class="table-wrap">
+        <table class="tabela compacta">
+          <thead><tr><th>Início</th><th>Loja</th><th>Categoria</th><th class="num">Itens</th><th class="num">Duração</th><th>Status</th><th>Detalhe</th></tr></thead>
+          <tbody id="execucoes"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="rodape">Preços à vista (Pix/boleto) coletados dos sites das lojas. Preços com mais de 7 dias aparecem como desatualizados e não entram na disputa de “menor preço”.</footer>
+  </main>
+
+  <dialog id="modal" aria-labelledby="modal-titulo">
+    <div class="modal-card">
+      <header>
+        <div>
+          <h3 id="modal-titulo">Histórico de preços</h3>
+          <p id="modal-sub"></p>
+        </div>
+        <button class="btn ghost" id="fechar" aria-label="Fechar">✕</button>
+      </header>
+      <div class="chart-box"><canvas id="grafico" aria-label="Linha do tempo de preços"></canvas><p id="grafico-aviso" class="aviso" hidden></p></div>
+      <div id="modal-lojas" class="modal-lojas"></div>
+    </div>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" integrity="sha384-JUh163oCRItcbPme8pYnROHQMC6fNKTBWtRG3I3I0erJkzNgL7uxKlNwcrcFKeqF" crossorigin="anonymous" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>
