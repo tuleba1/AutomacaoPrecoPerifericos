@@ -1,0 +1,496 @@
+# Scrapers Pichau, Kabum e Terabyte + API e dashboard de preços
+
+Documentação do trabalho de 19/12/2026: o que foi construído, como rodar, como testar e o que a API expõe.
+
+---
+
+## 1. Visão geral
+
+| Peça | O que faz | Onde fica |
+|---|---|---|
+| Scrapers | Coletam produtos e preços das categorias de `tipos_produto` (periféricos, hardware e monitores) na Pichau, Kabum e Terabyte | `app/scrapers/` |
+| Validação | Descarta itens com preço, nome ou URL inválidos antes de gravar | `app/scrapers/validacao.py` |
+| Persistência | Grava cada coleta em `pesquisa_preco` (histórico) e registra a execução em `execucao_scraper` | `app/scrapers/base/execucao.py`, `database/repositories/scraper_repository.py` |
+| Scripts de DEV | Migração do schema, cadastro das lojas e coleta de todas as lojas | `tools/` |
+| API | FastAPI com indicadores, busca de produtos, menores preços e histórico | `api/` |
+| Dashboard | Página web (tema escuro) servida pela própria API | `web/` |
+| Testes | 82+ testes `unittest` (unitários, API e integração com o banco DEV) | `tests/` |
+
+Fluxo de dados:
+
+```
+Site da loja ──> Template da loja ──> validacao.py ──> pesquisa_preco (1 linha por produto por coleta)
+                                                    └─> execucao_scraper (status, itens, erro)
+pesquisa_preco ──> views v_preco_atual / v_historico_diario ──> API (/api/...) ──> Dashboard (web/)
+```
+
+A árvore oficial é `app/scrapers/`, a que `main.py`, `tools/` e os testes usam. A pasta `scrapers/` na raiz é legada e não foi alterada.
+
+---
+
+## 2. O que foi feito
+
+### 2.1 Banco de dados (DEV: `pcprice_Dev`)
+
+Script `tools/migrar_historico_precos_dev.py`. Ele é idempotente: pode rodar mais de uma vez sem efeito extra.
+
+- Novas colunas em `public.pesquisa_preco`:
+  - `url_produto` (text): link do produto na loja.
+  - `disponivel` (boolean): disponibilidade informada pela loja.
+  - `preco_original` (numeric 12,2): preço cheio, antes do desconto.
+- Índice `idx_pesquisa_preco_site_nome_data` em `(id_site, nome_produto, data_pesquisa)`.
+- View `v_preco_atual`: o último preço de cada produto em cada loja.
+- View `v_historico_diario`: o menor preço do dia de cada produto em cada loja. É a base da linha do tempo.
+
+O script `tools/inserir_sites_dev.py` garante que Pichau, Kabum e Terabyte existam em `public.sites`. A Terabyte foi inserida.
+
+`pesquisa_preco` só recebe linhas novas: cada coleta insere um registro novo e nenhum antigo é sobrescrito. A linha do tempo vem daí.
+
+### 2.2 Scrapers
+
+**Estrutura comum, nova**
+
+- `app/scrapers/base/execucao.py` (`ExecucaoPesquisa`): executa qualquer loja.
+  - Valida o site e o tipo de produto no banco.
+  - Acessa e pagina a loja.
+  - Extrai e valida os itens.
+  - Grava tudo numa única transação, com rollback se algo falhar.
+  - Registra a execução em `execucao_scraper` com status `sucesso` ou `falha`. Na falha, grava a etapa e o código HTTP, por exemplo `etapa=paginacao | http=403 | Bloqueio Cloudflare persistente`.
+- `app/scrapers/base/produto_utils.py`: `ProdutoColetado`, com `nome`, `marca`, `preco`, `url`, `disponivel` e `preco_original`, e `parse_preco_brl`, que converte "R$ 1.299,90" em `Decimal("1299.90")`.
+- `app/scrapers/validacao.py`: regras de validação (seção 2.3).
+- `app/scrapers/run_scraper.py`: qualquer template com `extrair_produtos()` usa a execução genérica. A falha de uma loja não interrompe as outras.
+- `app/scrapers/site_factory.py`: Kabum e Terabyte foram registradas no catálogo de templates.
+- `app/scrapers/base/BaseScraper.py`: o navegador (Playwright) agora respeita `SCRAPER_HEADLESS`.
+
+**Por loja**
+
+| Loja | Template | Como coleta | Preço gravado | Limite padrão |
+|---|---|---|---|---|
+| Pichau | `app/scrapers/pichau/templates/perifericos.py` | HTML da listagem `/perifericos/<categoria>?pageSize=200&page=N` | À vista (Pix) do card | `PICHAU_MAX_PAGINAS=30` |
+| Kabum | `app/scrapers/kabum/templates/perifericos.py` | JSON `__NEXT_DATA__` da página de categoria (site Next.js) | Com oferta ativa: `offer.priceWithDiscount`; sem oferta: `priceWithDiscount` (à vista). `preco_original` é o preço cheio | `KABUM_MAX_PAGINAS=3` (100 itens por página) |
+| Terabyte | `app/scrapers/terabyte/templates/perifericos.py` | Navegador (Playwright) passando pelo Cloudflare e lendo os cards da listagem | "R$ x à vista no Pix" do card | `TERABYTE_MAX_PAGINAS=3`. Na prática só a primeira carga, cerca de 152 cards |
+
+**Categorias e aliases** (`app/scrapers/categorias.py`, só stdlib, importado também pela API)
+
+Só o tipo canônico é coletado e gravado; sinônimos (plural, "fone", "cpu"...) são normalizados para ele. `perifericos` e `periferico` são meta-tipos e nunca são coletados.
+
+| Grupo | Canônico (aliases) |
+|---|---|
+| perifericos | mouse (mouses), teclado, headset (fone, fones, fone-de-ouvido, headsets), mousepad (mousepads), microfone, webcam, caixa-de-som (caixa de som, caixa, som), acessorios (acessórios, acessorio) |
+| hardware | processador (cpu), placa-mae, memoria (ram), placa-de-video (gpu), hd (hdd), ssd, fonte (psu), gabinete (case) |
+| monitores | monitores-gamer (monitor, monitores) |
+
+**Caminhos por loja** (`app/scrapers/<loja>/caminhos.py`; `-` = `None` = não confirmado, a loja pula a categoria). Verificados em 20/12/2026 por GET de leitura da 1ª página (HTTP 200 e nomes coerentes com a categoria):
+
+| Canônico | Pichau | Kabum | Terabyte |
+|---|---|---|---|
+| mouse | `/perifericos/mouse` | `/perifericos/-mouse-gamer` | `/perifericos/mouse` |
+| teclado | `/perifericos/teclado` | `/perifericos/teclado-gamer` | `/perifericos/teclado` |
+| headset | `/perifericos/fone-de-ouvido` | `/perifericos/headset-gamer` | `/perifericos/fone-de-ouvido` |
+| mousepad | `/perifericos/mousepad` | `/perifericos/mouse-pad` | - |
+| microfone | `/perifericos/microfones` | `/perifericos/streamer/microfone-streamer` | `/perifericos/microfone` |
+| webcam | `/perifericos/webcam` | `/perifericos/webcam-e-videoconferencia/webcam` | `/perifericos/webcam` |
+| caixa-de-som | `/perifericos/caixa-de-som` | `/perifericos/caixa-de-som` | `/perifericos/caixa-de-som` |
+| acessorios | `/perifericos/acessorios` | - | - |
+| processador | `/hardware/processadores` | `/hardware/processadores` | `/hardware/processadores` |
+| placa-mae | `/hardware/placa-m-e` | `/hardware/placas-mae` | `/hardware/placas-mae` |
+| memoria | `/hardware/memorias` | `/hardware/memoria-ram` | `/hardware/memorias` |
+| placa-de-video | `/hardware/placa-de-video` | `/hardware/placa-de-video-vga` | `/hardware/placas-de-video` |
+| hd | `/hardware/hard-disk-e-ssd` | `/hardware/disco-rigido-hd` | - |
+| ssd | `/hardware/ssd` | `/hardware/ssd-2-5` | `/hardware/hard-disk/ssd` |
+| fonte | `/hardware/fonte` | `/hardware/fontes` | `/fontes` |
+| gabinete | `/hardware/gabinete` | `/perifericos/gabinetes` | `/gabinetes` |
+| monitores-gamer | `/monitores` | `/computadores/monitores` | `/monitores` |
+
+Observações: na Terabyte, caminhos inexistentes redirecionam para uma página genérica (`/`, `/hardware`, `/perifericos`) com HTTP 200, por isso `mousepad` e `hd` ficam sem caminho; a listagem `/monitores` traz alguns itens que não são monitor (TV, lightbar). Na Kabum, `ssd` cobre só SSD 2,5" SATA (M.2 não coberto). Na Pichau, `hd` usa a lista `hard-disk-e-ssd`, que na prática só tem HDs (145 HD e 1 SSHD). Os templates por grupo (`perifericos`, `hardware`, `monitores`) existem nas três lojas e só diferem pelo nome; o caminho vem sempre da tabela.
+
+Para incluir outra categoria, adicione uma entrada no dicionário `CAMINHOS_CATEGORIA` do template da loja.
+
+Outros ajustes:
+- O `PichauPerifericosExecucao` virou uma subclasse da execução genérica.
+- O `Referer` errado nos scrapers da Kabum e da Terabyte foi corrigido.
+
+### 2.3 Validação dos dados (`validacao.py`)
+
+Um item só é gravado se:
+- o preço for maior que 0, finito, com no máximo 2 casas decimais e menor que R$ 100.000;
+- o nome não estiver vazio e tiver até 255 caracteres;
+- a URL, quando existir, for absoluta (`http` ou `https`) e do domínio da própria loja (`kabum.com.br.evil.com` é recusada);
+- não for duplicado na mesma coleta;
+- o `preco_original`, quando existir, for maior ou igual ao preço.
+
+Os itens esgotados e sem preço são descartados antes, com o motivo `esgotado_sem_preco`.
+
+### 2.4 API (`api/`)
+
+- `api/main.py`: aplicação FastAPI. Serve os endpoints em `/api/...` e o dashboard em `/`.
+- `api/routers/painel.py`, `produtos.py` e `historico.py`: as rotas.
+- `api/services/consultas.py`: as consultas SQL, todas parametrizadas, e o agrupamento dos produtos.
+- `api/schemas.py`: os modelos de resposta (Pydantic).
+- `api/deps.py`: a sessão do banco e o filtro que recusa o caractere nulo nos textos.
+
+Detalhes na seção 6.
+
+### 2.5 Dashboard (`web/`)
+
+`web/index.html`, `web/app.js` e `web/styles.css`, em tema escuro com a paleta do visualizer desktop (`#0f1226`, `#141a33`, `#9b5cff`):
+
+- **Cabeçalho:** busca de produtos, filtros de loja e categoria e o botão "Atualizar".
+- **4 indicadores:** total de produtos, lojas, última coleta e maior queda de preço em 7 dias.
+- **Tabela de produtos:**
+  - preço de cada loja lado a lado, com o menor preço em verde e o selo "menor preço";
+  - desconto em relação ao preço original;
+  - link para o produto;
+  - ordenação e paginação.
+- **Abas de grupo:** Todos, Periféricos, Hardware e Monitores. Elas filtram a tabela, o ranking e as opções do seletor de categoria.
+- **Seletor de categoria:** opções agrupadas por grupo (`<optgroup>`).
+- **Ranking de menores preços por categoria:** em grade, agrupado por grupo; categorias sem preço recente não aparecem e itens fora do tipo (ex.: Smart TV em monitores) são filtrados por nome.
+- **Linha do tempo:** ao clicar num produto, abre um gráfico com uma linha por loja (Chart.js 4.4.3 via CDN, com verificação de integridade SRI).
+- **Últimas execuções:** status, itens, duração e erro de cada coleta.
+
+Segurança do front:
+- O texto entra só por `textContent`, nunca `innerHTML`.
+- Links só são criados para URLs `http` ou `https` e abrem com `rel="noopener noreferrer"`.
+- Uma busca nova cancela a anterior, para não mostrar resultado fora de ordem.
+
+---
+
+## 3. Resultado da coleta real (19/12/2026)
+
+| Loja | Categoria | Encontrados | Gravados | Descartados (motivo) | Status |
+|---|---|---|---|---|---|
+| Pichau | mouse | 669 | 170 | 499 (esgotado, sem preço) | sucesso |
+| Pichau | teclado | 1092 | 242 | 850 (esgotado) | sucesso |
+| Pichau | headset | 658 | 180 | 478 (esgotado) | sucesso |
+| Kabum | mouse | 300 | 300 | 0 | sucesso |
+| Kabum | teclado | 300 | 300 | 0 | sucesso |
+| Kabum | headset | 300 | 300 | 0 | sucesso |
+| Terabyte | mouse | 152 | 28 | 124 (esgotado) | sucesso |
+| Terabyte | teclado | 152 | 67 | 85 (esgotado) | sucesso |
+| Terabyte | headset | 152 | 71 | 81 (esgotado) | sucesso |
+
+Conferência dos valores:
+- **Banco:**
+  - nenhum preço nulo ou menor ou igual a zero;
+  - nenhum nome vazio;
+  - 100% das URLs absolutas e do domínio da loja;
+  - nenhuma duplicata na mesma coleta.
+- **Kabum:** 60 preços comparados com a página renderizada. 59 bateram e 1 não foi encontrado na página para comparar.
+- **Pichau:** o preço gravado é o à vista. Em 5 produtos conferidos ele estava exatamente 15% abaixo do parcelado (razão de 0,85).
+- **Terabyte:** só conferido pelo card da listagem. A página de produto fica atrás do Cloudflare.
+- **API x banco:** 8 preços e todos os totais (produtos, categorias, coletas) batem com consultas diretas.
+
+Relatórios completos: `tests/evidencias/execucao_lojas_20261219_160628.json` e `.txt`. A recoleta da Pichau mouse está em `execucao_lojas_20261219_161331.*`.
+
+> **Incidente:** um teste de integração antigo apagava os dados de Pichau mouse no DEV, e o histórico de 03/12 e 04/12 dessa categoria foi perdido. O teste foi corrigido e agora roda dentro de uma transação desfeita no final. As contagens do banco foram conferidas antes e depois dos testes e ficaram idênticas.
+
+---
+
+## 4. Como rodar o projeto
+
+Todos os comandos são para PowerShell, **a partir da raiz do projeto** (`d:\Projetos\PreçosPerifericos`).
+
+### 4.1 Pré-requisitos (uma vez)
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r Requirements.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+```
+
+Crie um `.env` a partir do `.env.example` com os dados do banco DEV:
+
+```
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=pcprice_Dev
+DB_USER=...
+DB_PASSWORD=...
+SCRAPER_HEADLESS=true
+```
+
+Para testar a conexão:
+
+```powershell
+.\.venv\Scripts\python.exe tests\test_connection.py
+```
+
+### 4.2 Preparar o banco DEV (uma vez, ou após um banco novo)
+
+```powershell
+.\.venv\Scripts\python.exe tools\migrar_historico_precos_dev.py
+.\.venv\Scripts\python.exe tools\inserir_sites_dev.py
+.\.venv\Scripts\python.exe tools\inserir_tipos_produto_dev.py
+```
+
+Os três scripts abortam se o banco configurado não for `pcprice_Dev`.
+
+### 4.3 Rodar os scrapers
+
+Todas as lojas e todos os tipos ativos de `public.tipos_produto` (normalizados para o canônico):
+
+```powershell
+.\.venv\Scripts\python.exe tools\executar_todas_lojas.py
+```
+
+Só algumas lojas ou categorias (aceita canônicos, aliases e grupos `perifericos`, `hardware`, `monitores` ou `todas`):
+
+```powershell
+.\.venv\Scripts\python.exe tools\executar_todas_lojas.py --lojas kabum terabyte --categorias mouse hardware
+```
+
+Sem coletar nada:
+
+```powershell
+.\.venv\Scripts\python.exe tools\executar_todas_lojas.py --listar    # matriz canônico x loja (caminhos)
+.\.venv\Scripts\python.exe tools\executar_todas_lojas.py --dry-run   # plano de execução, sem acessar sites nem gravar
+```
+
+`--dry-run` não acessa as lojas, mas precisa do banco DEV acessível: ele lê `tipos_produto` para saber as categorias. `--listar` não usa o banco.
+
+Limites padrão de páginas por loja: Pichau 30 (`PICHAU_MAX_PAGINAS`, 200 itens por página), Kabum 3 (`KABUM_MAX_PAGINAS`, 100 itens por página) e Terabyte 3 (`TERABYTE_MAX_PAGINAS`, só a primeira carga na prática). `--max-paginas` sobrescreve os três.
+
+Outras opções: `--max-paginas N` (limite de páginas por categoria) e `--pausa S` (segundos entre execuções, padrão 3).
+
+- Categoria sem caminho confirmado na loja fica `pulado`: não é falha, não grava em `execucao_scraper` e não muda o código de saída.
+- Circuit breaker: 3 falhas seguidas de bloqueio (403, 429, 503 ou Cloudflare) numa loja fazem o resto dela ser pulado ("loja bloqueada").
+
+- As lojas rodam em sequência, com uma pausa entre elas e nunca em paralelo.
+- No final aparece uma tabela-resumo: loja, categoria, coletados, válidos, descartados e o motivo, status e erro.
+- O relatório é salvo em `tests/evidencias/execucao_lojas_<data>_<hora>.json` e `.txt`.
+
+Fluxo antigo, por site (usa `SITES_ENABLED` quando não há `--site`):
+
+```powershell
+.\.venv\Scripts\python.exe main.py --site pichau
+```
+
+### 4.4 Abrir o dashboard
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn api.main:app --reload
+```
+
+- **Dashboard:** http://127.0.0.1:8000
+- **Documentação interativa da API (Swagger):** http://127.0.0.1:8000/docs
+
+O gráfico de linha do tempo carrega o Chart.js por CDN e precisa de internet. Sem ela, a página mostra um aviso no lugar do gráfico.
+
+### 4.5 Montar a linha do tempo (coleta diária)
+
+Com uma coleta por dia, o gráfico ganha um ponto por dia. Para agendar no Agendador de Tarefas do Windows:
+
+- **Programa:** `d:\Projetos\PreçosPerifericos\.venv\Scripts\python.exe`
+- **Argumentos:** `tools\executar_todas_lojas.py`
+- **Iniciar em:** `d:\Projetos\PreçosPerifericos`
+- **Gatilho:** diário
+
+A "maior queda em 7 dias" só aparece quando há pelo menos 2 dias de coleta na janela.
+
+---
+
+## 5. Como rodar os testes
+
+Testes unitários e de API, sem gravar no banco:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+```
+
+Resultado esperado: **69 testes, OK, 3 pulados**. Os 3 pulados são os de integração.
+
+Incluindo os testes de integração com o banco DEV:
+
+```powershell
+$env:RUN_DB_INTEGRATION="1"; .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+Remove-Item Env:RUN_DB_INTEGRATION
+```
+
+Resultado esperado: **69 testes, OK, 0 pulados**. Os testes de integração rodam dentro de uma transação que é desfeita no final e não deixam dados no banco.
+
+Um arquivo específico:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest tests.test_api -v
+```
+
+| Arquivo | O que testa |
+|---|---|
+| `test_validacao.py` | Regras de validação: preço, nome, URL, duplicatas, preço original |
+| `test_lojas_templates.py` | Extração da Kabum e da Terabyte a partir de HTML real salvo em `tests/fixtures/`, sem rede |
+| `test_execucao_generica.py` | Execução genérica: sucesso, falha, rollback, registro em `execucao_scraper` |
+| `test_api.py` | Endpoints da API com `TestClient` |
+| `test_qa_extra.py` | Casos-limite e segurança: URLs hostis, preços extremos, injeção SQL, caractere nulo, path traversal, ausência de XSS no `app.js`, parâmetros inválidos (422) |
+| `test_pichau_perifericos_flow.py` | Fluxo da Pichau: unitário e integração com o banco (`RUN_DB_INTEGRATION=1`) |
+| `test_base_scraper.py` | `BaseScraper` e `SiteFactory` |
+| `test_category_routing.py` | Roteamento de categoria para o template |
+| `test_connection.py` | Conexão com o banco |
+
+Na primeira execução, o Windows às vezes bloqueia uma DLL do SQLAlchemy ("Application Control policy"). Rodar de novo resolve.
+
+---
+
+## 6. API: referência
+
+Base: `http://127.0.0.1:8000`. Todas as rotas são `GET` e respondem em JSON. Parâmetros inválidos retornam **422**; recursos inexistentes, **404**.
+
+**Regras gerais**
+- Um preço é "atual" se foi coletado nos últimos `PRECO_VALIDADE_DIAS` dias (padrão: 7). Preços mais antigos ficam marcados como `desatualizado` e não entram na disputa de menor preço.
+- Os produtos de lojas diferentes são agrupados pelo **nome normalizado e a marca**: sem acento, em minúsculas e sem pontuação. Nomes muito diferentes entre lojas não se juntam.
+- As categorias são canônicas (`mouse`, `headset`, `placa-mae`, `monitores-gamer`...; ver seção 2.2) e pertencem a um grupo: `perifericos`, `hardware` ou `monitores`. Aliases e valores legados de `tipos_produto` (`fone`, `caixa de som`, `acessórios`) caem no canônico.
+
+### `GET /api/kpis`
+Indicadores do topo do dashboard.
+
+```json
+{
+  "total_produtos": 1658,
+  "total_lojas": 3,
+  "total_coletas": 6282,
+  "ultima_coleta": "2026-12-19T16:13:31",
+  "maior_queda_7d": null
+}
+```
+`maior_queda_7d` traz `nome`, `loja`, `preco_inicial`, `preco_final`, `queda_pct` e `dias`. Fica `null` até haver 2 dias de coleta na janela.
+
+### `GET /api/produtos`
+Lista os produtos agrupados, com o preço de cada loja.
+
+| Parâmetro | Tipo | Padrão | Descrição |
+|---|---|---|---|
+| `q` | texto (até 100) | — | Busca no nome e na marca; todos os termos precisam aparecer |
+| `loja` | texto | — | `Pichau`, `Kabum` ou `Terabyte` |
+| `categoria` | texto | — | Canônico ou alias (ex.: `mouse`, `ssd`, `cpu`) |
+| `grupo` | texto | — | `perifericos`, `hardware` ou `monitores` (outro valor: 422) |
+| `ordem` | enum | `menor_preco` | `menor_preco`, `maior_preco`, `nome`, `economia` ou `lojas` |
+| `incluir_antigos` | bool | `false` | Inclui preços fora da validade |
+| `page` | int ≥ 1 | 1 | Página |
+| `por_pagina` | int 1–100 | 25 | Itens por página |
+
+Exemplo: `/api/produtos?q=razer&categoria=mouse&ordem=menor_preco` (os valores abaixo ilustram só o formato da resposta)
+
+```json
+{
+  "total": 93, "pagina": 1, "por_pagina": 25,
+  "itens": [{
+    "id": "f0f9d6313084",
+    "nome": "Mini Mouse Logitech M185",
+    "marca": "Logitech",
+    "categoria": "mouse",
+    "menor_preco": 72.99,
+    "loja_menor_preco": "Pichau",
+    "comparavel": false,
+    "economia_pct": null,
+    "lojas": [{
+      "loja": "Pichau", "id_site": 2, "nome_produto": "...",
+      "preco": 72.99, "preco_original": null, "desconto_pct": null,
+      "disponivel": null, "url": "https://www.pichau.com.br/...",
+      "data_pesquisa": "2026-12-19T16:13:31", "desatualizado": false, "menor_preco": true
+    }]
+  }]
+}
+```
+- `comparavel` é `true` quando o produto tem preço recente em 2 ou mais lojas.
+- `economia_pct` é a diferença percentual entre a loja mais cara e a mais barata.
+
+### `GET /api/produtos/historico`
+Série diária de preços de um produto, com uma série por loja. É a base do gráfico.
+
+| Parâmetro | Descrição |
+|---|---|
+| `id` | O `id` retornado em `/api/produtos` (6 a 40 caracteres) |
+| `nome` | Ou o nome exato do produto numa loja |
+
+É preciso informar `id` ou `nome`; sem nenhum dos dois, a resposta é 422. Produto inexistente retorna 404.
+
+```json
+{
+  "nome": "Mini Mouse Logitech M185",
+  "series": [
+    { "loja": "Pichau", "nome_produto": "...", "pontos": [ { "dia": "2026-12-19", "preco": 72.99 } ] }
+  ]
+}
+```
+Cada ponto é o **menor preço do dia** naquela loja, vindo da view `v_historico_diario`.
+
+### `GET /api/menores-precos`
+Ranking dos produtos mais baratos por categoria, só com preços atuais; o nome precisa começar pelo tipo da categoria (filtra acessórios), quando há regra para ela. Ordenado por grupo e categoria.
+
+| Parâmetro | Padrão | Descrição |
+|---|---|---|
+| `categoria` | todas | Canônico ou alias |
+| `grupo` | todos | `perifericos`, `hardware` ou `monitores` (outro valor: 422) |
+| `limite` | 5 | Itens por categoria (1 a 50) |
+
+```json
+[ { "categoria": "mouse", "grupo": "perifericos", "itens": [ { "id": "...", "nome": "...", "loja": "Terabyte", "preco": 6.99, "preco_original": null, "url": "https://..." } ] } ]
+```
+
+### `GET /api/lojas`
+Lojas cadastradas: `id_site`, `nome`, `link`, `ativo`, `produtos` (com preço atual) e `ultima_coleta`.
+
+### `GET /api/categorias`
+Categorias com preço atual, ordenadas por grupo e nome: `[{ "categoria": "mouse", "grupo": "perifericos", "produtos": 498 }, ...]`.
+
+### `GET /api/execucoes`
+Últimas execuções dos scrapers, lidas de `execucao_scraper`.
+
+| Parâmetro | Padrão | Descrição |
+|---|---|---|
+| `limite` | 20 | 1 a 100 |
+
+Campos: `id`, `loja`, `categoria`, `iniciado_em`, `finalizado_em`, `duracao_s`, `status` (`sucesso` ou `falha`), `itens_coletados` e `mensagem_erro`.
+
+### `GET /`
+Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
+
+### Segurança da API
+- Todas as consultas usam parâmetros ligados. Os curingas `%`, `_` e `\` da busca são escapados, e tentativas como `'; DROP TABLE sites; --` não têm efeito.
+- O caractere nulo em qualquer texto retorna 422.
+- Path traversal (`/../config/...`) retorna 404.
+- A API **não tem autenticação**. Por padrão o uvicorn escuta só em `127.0.0.1`. Não exponha a API na rede sem antes adicionar autenticação e desligar o `/docs`.
+
+---
+
+## 7. Variáveis de ambiente
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `DATABASE_URL` ou `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | — | Conexão com o PostgreSQL |
+| `SCRAPER_HEADLESS` | `true` | `false` abre o navegador visível (pode ajudar contra bloqueio) |
+| `SITES_ENABLED` | `kabum,pichau,amazon,terabyte` | Lojas do `main.py` |
+| `PRODUCT_NAME` / `PRODUTOS_PESQUISA` | — | Categoria ou categorias do `main.py` |
+| `PICHAU_MAX_PAGINAS` | 30 | Limite de páginas da Pichau |
+| `KABUM_MAX_PAGINAS` | 3 | Limite de páginas da Kabum (100 itens por página) |
+| `TERABYTE_MAX_PAGINAS` | 3 | Limite de páginas da Terabyte |
+| `<LOJA>_URL`, `<LOJA>_USER_AGENT` | — | Sobrescreve a URL e o user-agent de uma loja |
+| `PRECO_VALIDADE_DIAS` | 7 | Janela de "preço atual" na API |
+| `RUN_DB_INTEGRATION` | — | `1` ativa os testes de integração |
+
+---
+
+## 8. Limitações conhecidas
+
+- **Histórico curto:** quase tudo tem só a coleta de 19/12. A linha do tempo cresce com coletas diárias (seção 4.5).
+- **Comparação entre lojas limitada:** só cerca de 14 produtos casam entre lojas pelo nome normalizado. O agrupamento também pode juntar variantes da mesma loja, como "Wooting 80he" e "80he+", e mostrar só uma.
+- **Kabum:** a coleta para em 3 páginas (300 itens) por categoria, de cerca de 10 disponíveis.
+- **Terabyte:**
+  - depende de passar pelo Cloudflare e pode ser bloqueada em outro dia; a falha fica registrada e as outras lojas seguem;
+  - só coleta a primeira carga de cada categoria.
+- **Pichau:** o campo `disponivel` não é preenchido e `preco_original` fica vazio.
+- **Acessórios:** suportes, adesivos e itens parecidos aparecem nas listagens das categorias. Só o ranking os filtra (por nome).
+- **Cobertura por loja:** categorias sem caminho confirmado (tabela da seção 2.2) são puladas. As páginas novas de hardware e monitores ainda não tiveram uma coleta real gravada; os caminhos foram validados só por leitura da 1ª página. Volume maior pode exigir `--max-paginas`.
+- **Banco:** os aliases continuam existindo em `tipos_produto`, mas só o canônico recebe dados novos; dados antigos gravados em aliases seguem aparecendo no dashboard pelo mapeamento.
+- **Dashboard:** o botão "Atualizar" não atualiza as contagens dos filtros. Cliques rápidos em dois produtos podem mostrar o histórico errado no painel.
+
+## 9. Pendências apontadas na revisão de código
+
+| Prioridade | Item |
+|---|---|
+| Média | Adicionar `.cache_cookies/` ao `.gitignore`, porque guarda cookies de sessão das lojas. Avaliar o mesmo para `tests/evidencias/`, `Pagina inicial.html`, `Pagina mouse.html` e `_patch.diff` |
+| Média | `parse_preco_brl`: um texto com ponto final, como "R$ 99,90.", vira 9990,00. Remover a pontuação final antes de converter |
+| Média | A proteção do banco DEV (`tools/_dev_guard.py`) só compara o nome do banco e só existe nos scripts de `tools/`. A coleta por `main.py` ou `run_scraper` grava no banco que estiver no `.env` |
+| Média | A API lê a view `v_preco_atual` inteira a cada requisição. Aplicar cache ou filtrar por data no SQL antes de o histórico crescer |
+| Média | `run_scraper.py` importa `scrapers.base.execucao`, o que depende do mapeamento do `sys.path`. Trocar por `app.scrapers...` e resolver a árvore legada `scrapers/` |
+| Média | A coleta exige que `migrar_historico_precos_dev.py` tenha rodado; sem isso, o INSERT falha |
+| Baixa | Cache de cookies corrompido derruba o scraper. Fixar a versão do `httpx` no `Requirements.txt` |
