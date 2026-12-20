@@ -31,3 +31,7 @@ htmlcov/
 *.swp
 Thumbs.db
 .DS_Store
+
+# Cookies de sessao e evidencias de coleta
+.cache_cookies/
+tests/evidencias/

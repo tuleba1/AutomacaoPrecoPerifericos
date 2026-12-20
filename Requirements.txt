@@ -8,6 +8,7 @@ python-dotenv
 pydantic
 alembic
 beautifulsoup4
+httpx
  
 # Fase 2 (LLM) - deixe comentado ate integrar
 # langchain==0.3.1

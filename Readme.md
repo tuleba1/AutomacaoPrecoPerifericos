@@ -126,8 +126,9 @@ em `CATEGORY_TEMPLATE_CATALOG` e, se necessario, configure
 ## Adicionando uma loja nova
 
 1. Crie o scraper em `app/scrapers/<loja>/` herdando de `BaseScraper`.
-2. Registre a loja em `SITE_CATALOGO`, em `config/sites.py`, informando o
-   caminho da classe, URL e paths.
+2. Registre a loja na tabela `public.sites` (colunas `nome_site`, `link`, `ativo`).
+   O `exec_path` é inferido pelo padrão `scrapers.<loja>.<loja>_scraper.<Loja>Scraper`
+   e a URL pode ser sobrescrita por `<LOJA>_URL` no `.env`.
 3. Para fluxos especializados, crie templates em
    `app/scrapers/<loja>/templates/` e adicione cada categoria a
    `CATEGORY_TEMPLATE_CATALOG` em `app/scrapers/site_factory.py`.
