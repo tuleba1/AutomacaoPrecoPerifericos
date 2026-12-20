@@ -36,14 +36,20 @@
     </section>
 
     <div class="abas" id="filtro-grupo" role="group" aria-label="Grupo de produtos">
-      <button type="button" class="aba ativo" data-grupo="">Todos</button>
-      <button type="button" class="aba" data-grupo="perifericos">Periféricos</button>
-      <button type="button" class="aba" data-grupo="hardware">Hardware</button>
-      <button type="button" class="aba" data-grupo="monitores">Monitores</button>
+      <button type="button" class="aba ativo" aria-pressed="true" data-grupo="">Todos</button>
+      <button type="button" class="aba" aria-pressed="false" data-grupo="perifericos">Periféricos</button>
+      <button type="button" class="aba" aria-pressed="false" data-grupo="hardware">Hardware</button>
+      <button type="button" class="aba" aria-pressed="false" data-grupo="monitores">Monitores</button>
     </div>
 
     <aside class="panel" aria-labelledby="t-ranking">
-      <div class="panel-head"><h2 id="t-ranking">Menores preços por categoria</h2></div>
+      <div class="panel-head">
+        <h2 id="t-ranking">Menores preços por categoria</h2>
+        <div class="abas" id="filtro-ranking" role="group" aria-label="Tipo de ranking">
+          <button type="button" class="aba ativo" aria-pressed="true" data-ordem="baratos">Mais baratos</button>
+          <button type="button" class="aba" aria-pressed="false" data-ordem="caros">Mais caros</button>
+        </div>
+      </div>
       <div id="ranking" class="ranking"></div>
     </aside>
 

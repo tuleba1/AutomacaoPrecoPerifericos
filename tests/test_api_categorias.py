@@ -239,17 +239,17 @@ class RotasOfflineTests(unittest.TestCase):
 
     def test_todos_os_grupos_validos(self):
         for g in ("perifericos", "hardware", "monitores"):
-            for rota in ("/api/produtos", "/api/menores-precos"):
+            for rota in ("/api/produtos", "/api/menores-precos", "/api/maiores-precos"):
                 self.assertEqual(self.client.get(rota, params={"grupo": g}).status_code, 200, (rota, g))
 
     def test_grupo_invalido_422(self):
         for g in ("games", "", "Hardware", "hardware ", "hardware\n", "todas", "hardware|mouse", "../x"):
-            for rota in ("/api/produtos", "/api/menores-precos"):
+            for rota in ("/api/produtos", "/api/menores-precos", "/api/maiores-precos"):
                 with self.subTest(rota=rota, grupo=g):
                     self.assertEqual(self.client.get(rota, params={"grupo": g}).status_code, 422)
 
     def test_nul_422(self):
-        for rota, campo in (("/api/produtos", "q"), ("/api/produtos", "loja"), ("/api/produtos", "categoria"), ("/api/menores-precos", "categoria")):
+        for rota, campo in (("/api/produtos", "q"), ("/api/produtos", "loja"), ("/api/produtos", "categoria"), ("/api/menores-precos", "categoria"), ("/api/maiores-precos", "categoria")):
             with self.subTest(rota=rota, campo=campo):
                 self.assertEqual(self.client.get(f"{rota}?{campo}=a%00b").status_code, 422)
         self.assertEqual(self.client.get("/api/produtos?grupo=hardware%00").status_code, 422)

@@ -8,7 +8,7 @@ const rotuloCategoria = (c) => { const t = String(c).replace(/-/g, " "); return 
 const CORES = { Pichau: "#9b5cff", Kabum: "#ff8a3d", Terabyte: "#3dd6ff" };
 const CORES_EXTRA = ["#37d67a", "#ffd24d", "#ff5d73", "#5b8cff"];
 
-const estado = { reqProdutos: 0, abortProdutos: null, pagina: 1, porPagina: 25, lojas: [], total: 0, busca: "", loja: "", categoria: "", grupo: "", categorias: [], ordem: "menor_preco", grafico: null };
+const estado = { reqProdutos: 0, reqRanking: 0, ranking: "baratos", abortProdutos: null, pagina: 1, porPagina: 25, lojas: [], total: 0, busca: "", loja: "", categoria: "", grupo: "", categorias: [], ordem: "menor_preco", grafico: null };
 
 // ---------- utilidades ----------
 function urlSegura(u) {
@@ -98,9 +98,24 @@ function montarSelectCategoria() {
   sc.value = estado.categoria;
 }
 
+// alterna classe e aria-pressed das abas de um grupo de botoes
+function marcarAba(seletor, ehAtiva) {
+  document.querySelectorAll(`${seletor} .aba`).forEach((b) => {
+    const ativa = ehAtiva(b);
+    b.classList.toggle("ativo", ativa);
+    b.setAttribute("aria-pressed", String(ativa));
+  });
+}
+
+function selecionarRanking(ordem) {
+  estado.ranking = ordem;
+  marcarAba("#filtro-ranking", (b) => b.dataset.ordem === ordem);
+  carregarRanking();
+}
+
 function selecionarGrupo(grupo) {
   estado.grupo = grupo;
-  document.querySelectorAll("#filtro-grupo .aba").forEach((b) => b.classList.toggle("ativo", b.dataset.grupo === grupo));
+  marcarAba("#filtro-grupo", (b) => b.dataset.grupo === grupo);
   montarSelectCategoria();
   estado.pagina = 1;
   carregarProdutos();
@@ -184,27 +199,37 @@ async function carregarProdutos() {
 
 // ---------- ranking ----------
 async function carregarRanking() {
-  const dados = (await api("/api/menores-precos", { categoria: estado.categoria, grupo: estado.grupo, limite: 5 }))
-    .filter((c) => c.itens.length > 0); // categorias sem preco recente nao aparecem
+  const caros = estado.ranking === "caros";
+  const minhaReq = ++estado.reqRanking;
   const alvo = $("ranking");
-  if (!dados.length) { alvo.replaceChildren(el("p", { class: "vazio", text: "Sem preços recentes." })); return; }
-  const blocos = [];
-  let grupoAtual = null;
-  dados.forEach((c) => {
-    if (c.grupo !== grupoAtual) {
-      grupoAtual = c.grupo;
-      blocos.push(el("h4", { class: "rank-grupo", text: ROTULO_GRUPO[c.grupo] || "Outros" }));
-    }
-    blocos.push(el("div", { class: "rank-cat" },
-      el("h3", { text: rotuloCategoria(c.categoria) }),
-      ...c.itens.map((i, idx) => el("div", { class: "rank-item", title: "Abrir histórico", onclick: () => abrirHistorico({ id: i.id, nome: i.nome, lojas: [] }) },
-        el("span", { class: "rank-pos", text: idx + 1 }),
-        el("span", { class: "rank-nome" }, i.nome, el("span", { class: "rank-loja" }, dot(i.loja), i.loja)),
-        el("span", { class: "rank-preco", text: brl.format(i.preco) }),
-      )),
-    ));
-  });
-  alvo.replaceChildren(...blocos);
+  try {
+    const bruto = await api(caros ? "/api/maiores-precos" : "/api/menores-precos", { categoria: estado.categoria, grupo: estado.grupo, limite: 5 });
+    if (minhaReq !== estado.reqRanking) return; // resposta obsoleta
+    $("t-ranking").textContent = caros ? "Maiores preços por categoria" : "Menores preços por categoria";
+    const dados = bruto.filter((c) => c.itens.length > 0); // categorias sem preco recente nao aparecem
+    if (!dados.length) { alvo.replaceChildren(el("p", { class: "vazio", text: "Sem preços recentes." })); return; }
+    const blocos = [];
+    let grupoAtual = null;
+    dados.forEach((c) => {
+      if (c.grupo !== grupoAtual) {
+        grupoAtual = c.grupo;
+        blocos.push(el("h4", { class: "rank-grupo", text: ROTULO_GRUPO[c.grupo] || "Outros" }));
+      }
+      blocos.push(el("div", { class: "rank-cat" },
+        el("h3", { text: rotuloCategoria(c.categoria) }),
+        ...c.itens.map((i, idx) => el("div", { class: "rank-item", title: "Abrir histórico", onclick: () => abrirHistorico({ id: i.id, nome: i.nome, lojas: [] }) },
+          el("span", { class: "rank-pos", text: idx + 1 }),
+          el("span", { class: "rank-nome" }, i.nome, el("span", { class: "rank-loja" }, dot(i.loja), i.loja)),
+          el("span", { class: "rank-preco", text: brl.format(i.preco) }),
+        )),
+      ));
+    });
+    alvo.replaceChildren(...blocos);
+  } catch (e) {
+    if (minhaReq !== estado.reqRanking) return;
+    console.error(e);
+    alvo.replaceChildren(el("p", { class: "vazio", text: "Não foi possível carregar o ranking." }));
+  }
 }
 
 // ---------- execuções ----------
@@ -281,6 +306,7 @@ function iniciarEventos() {
   $("filtro-loja").addEventListener("change", (e) => { estado.loja = e.target.value; estado.pagina = 1; carregarProdutos(); });
   $("filtro-categoria").addEventListener("change", (e) => { estado.categoria = e.target.value; estado.pagina = 1; carregarProdutos(); carregarRanking(); });
   document.querySelectorAll("#filtro-grupo .aba").forEach((b) => b.addEventListener("click", () => selecionarGrupo(b.dataset.grupo)));
+  document.querySelectorAll("#filtro-ranking .aba").forEach((b) => b.addEventListener("click", () => selecionarRanking(b.dataset.ordem)));
   $("ordem").addEventListener("change", (e) => ordenar(e.target.value));
   $("anterior").addEventListener("click", () => { estado.pagina--; carregarProdutos(); });
   $("proxima").addEventListener("click", () => { estado.pagina++; carregarProdutos(); });

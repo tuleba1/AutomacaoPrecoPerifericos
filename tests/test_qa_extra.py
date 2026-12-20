@@ -82,7 +82,8 @@ class ApiEntradasHostis(unittest.TestCase):
     def test_parametros_invalidos_422(self):
         for url in (
             "/api/produtos?page=-1", "/api/produtos?page=0", "/api/produtos?por_pagina=101",
-            "/api/produtos?ordem=x", "/api/menores-precos?limite=0", "/api/execucoes?limite=101",
+            "/api/produtos?ordem=x", "/api/menores-precos?limite=0", "/api/maiores-precos?limite=0", "/api/maiores-precos?limite=51",
+            "/api/execucoes?limite=101",
             "/api/produtos/historico",
         ):
             with self.subTest(url=url):
@@ -110,6 +111,7 @@ class ApiEntradasHostis(unittest.TestCase):
             with self.subTest(campo=campo):
                 self.assertEqual(self.client.get("/api/produtos", params={campo: "a\x00b"}).status_code, 422)
         self.assertEqual(self.client.get("/api/menores-precos", params={"categoria": "a\x00b"}).status_code, 422)
+        self.assertEqual(self.client.get("/api/maiores-precos", params={"categoria": "a\x00b"}).status_code, 422)
         self.assertEqual(self.client.get("/api/produtos/historico", params={"nome": "a\x00b"}).status_code, 422)
 
     def test_historico_inexistente_404(self):

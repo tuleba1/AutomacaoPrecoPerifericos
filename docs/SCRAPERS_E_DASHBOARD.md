@@ -102,7 +102,7 @@ Só o tipo canônico é coletado e gravado; sinônimos (plural, "fone", "cpu"...
 | gabinete | `/hardware/gabinete` | `/perifericos/gabinetes` | `/gabinetes` |
 | monitores-gamer | `/monitores` | `/computadores/monitores` | `/monitores` |
 
-Observações: na Terabyte, caminhos inexistentes redirecionam para uma página genérica (`/`, `/hardware`, `/perifericos`) com HTTP 200, por isso `mousepad` e `hd` ficam sem caminho; a listagem `/monitores` traz alguns itens que não são monitor (TV, lightbar). Na Kabum, `ssd` cobre só SSD 2,5" SATA (M.2 não coberto). Na Pichau, `hd` usa a lista `hard-disk-e-ssd`, que na prática só tem HDs (145 HD e 1 SSHD). Os templates por grupo (`perifericos`, `hardware`, `monitores`) existem nas três lojas e só diferem pelo nome; o caminho vem sempre da tabela.
+Observações: na Terabyte, caminhos inexistentes redirecionam para uma página genérica (`/`, `/hardware`, `/perifericos`) com HTTP 200, por isso `mousepad` e `hd` ficam sem caminho; a listagem `/monitores` traz alguns itens que não são monitor (TV, lightbar). Na Kabum, `/hardware/ssd-2-5` é a categoria pai dos SSD (subcategorias `ssd-sata`, `ssd-m-2-sata`, `ssd-pcie-nvme` e `ssd-externo-portatil`); a 1ª página já traz SATA 2,5", M.2 SATA e NVMe (48 de 100 itens são M.2/NVMe), então M.2 está coberto. Na Pichau, `hd` usa a lista `hard-disk-e-ssd`, que na prática só tem HDs (145 HD e 1 SSHD). Os templates por grupo (`perifericos`, `hardware`, `monitores`) existem nas três lojas e só diferem pelo nome; o caminho vem sempre da tabela.
 
 Para incluir outra categoria, adicione uma entrada no dicionário `CAMINHOS_CATEGORIA` do template da loja.
 
@@ -111,6 +111,14 @@ Outros ajustes:
 - O `Referer` errado nos scrapers da Kabum e da Terabyte foi corrigido.
 
 ### 2.3 Validação dos dados (`validacao.py`)
+
+**Itens fora do tipo** (`app/scrapers/relevancia.py`, fonte única, só stdlib): o nome normalizado precisa começar pelo tipo da categoria (ex.: monitor, processador). Se não começar, uma regra secundária aceita o nome quando a palavra do tipo aparece nas 3 primeiras palavras (em qualquer posição para monitor e processador) e o nome não tem palavra de acessório (case, adaptador, suporte, para, cooler, kit, combo, TV, lightbar etc.; "kit" é liberado em memória). Exemplos aceitos: "Samsung SSD Sata 870 Evo", "Samsung Odyssey G5 Monitor", "AMD Ryzen 5 5600 Processador", "Módulo de Memória 8GB". A mesma regra é usada em dois lugares:
+- **Scraper:** descarta com o motivo `fora_da_categoria`, só nas categorias de `CATEGORIAS_COM_FILTRO_SCRAPER`: processador, placa-mae, memoria (aceita "Kit 2 Memória..."), placa-de-video, fonte, gabinete e monitores-gamer. Foram as que, numa amostra real do banco DEV e das fixtures, não tiveram nenhum falso negativo.
+- **API, listagem (`/api/produtos`):** esconde itens fora do tipo só nas categorias de `CATEGORIAS_COM_FILTRO_LISTAGEM` (as 7 do scraper mais mouse, mousepad, webcam, caixa-de-som e microfone, sem falso negativo na amostra). As demais (teclado, headset, hd, ssd...) não são filtradas, para não esconder produtos reais como "Samsung SSD...". `incluir_fora_do_tipo=true` traz tudo de volta.
+- **API, ranking (`/api/menores-precos`):** usa as regras de todas as categorias.
+- Mouse, teclado, headset, hd, ssd e outras não entram no filtro do scraper, porque há nomes que começam pela marca ("Samsung SSD...", "Alienware ... Headset").
+- Ordem dos motivos por produto: campos inválidos e preço, URL, `preco_original_menor`, `fora_da_categoria` e por último `duplicado`. Se mais de 80% de uma coleta cair em `fora_da_categoria`, o log avisa (caminho da loja provavelmente errado).
+
 
 Um item só é gravado se:
 - o preço for maior que 0, finito, com no máximo 2 casas decimais e menor que R$ 100.000;
@@ -364,6 +372,7 @@ Lista os produtos agrupados, com o preço de cada loja.
 | `grupo` | texto | — | `perifericos`, `hardware` ou `monitores` (outro valor: 422) |
 | `ordem` | enum | `menor_preco` | `menor_preco`, `maior_preco`, `nome`, `economia` ou `lojas` |
 | `incluir_antigos` | bool | `false` | Inclui preços fora da validade |
+| `incluir_fora_do_tipo` | bool | `false` | Inclui itens cujo nome não combina com a categoria (acessórios, TV, combos) |
 | `page` | int ≥ 1 | 1 | Página |
 | `por_pagina` | int 1–100 | 25 | Itens por página |
 
@@ -426,6 +435,11 @@ Ranking dos produtos mais baratos por categoria, só com preços atuais; o nome 
 [ { "categoria": "mouse", "grupo": "perifericos", "itens": [ { "id": "...", "nome": "...", "loja": "Terabyte", "preco": 6.99, "preco_original": null, "url": "https://..." } ] } ]
 ```
 
+### `GET /api/maiores-precos`
+Mesmos parâmetros, validações e formato de resposta de `/api/menores-precos`, mas ordenado do maior para o menor preço. O preço de um produto é o **menor** preço entre as lojas com oferta válida (disponível e dentro da validade), o mesmo usado no ranking dos mais baratos; "mais caro" é o produto com o maior desses preços na categoria. A loja, o preço e a URL são os da oferta mais barata. Aplicam-se a mesma relevância por nome e a mesma ordem de categorias. Limitação: `acessorios` não tem regra de relevância, então pode trazer outliers.
+
+No dashboard, as abas "Mais baratos" e "Mais caros" do painel de ranking alternam entre os dois endpoints; os filtros de grupo e categoria valem para os dois.
+
 ### `GET /api/lojas`
 Lojas cadastradas: `id_site`, `nome`, `link`, `ativo`, `produtos` (com preço atual) e `ultima_coleta`.
 
@@ -478,7 +492,7 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
   - depende de passar pelo Cloudflare e pode ser bloqueada em outro dia; a falha fica registrada e as outras lojas seguem;
   - só coleta a primeira carga de cada categoria.
 - **Pichau:** o campo `disponivel` não é preenchido e `preco_original` fica vazio.
-- **Acessórios:** suportes, adesivos e itens parecidos aparecem nas listagens das categorias. Só o ranking os filtra (por nome).
+- **Acessórios:** suportes, adesivos e itens parecidos aparecem nas listagens das lojas. O scraper descarta os de 7 categorias (seção 2.3); nas demais, a listagem da API esconde os de mouse, mousepad, webcam, caixa-de-som e microfone (por nome), e `incluir_fora_do_tipo=true` os mostra.
 - **Cobertura por loja:** categorias sem caminho confirmado (tabela da seção 2.2) são puladas. As páginas novas de hardware e monitores ainda não tiveram uma coleta real gravada; os caminhos foram validados só por leitura da 1ª página. Volume maior pode exigir `--max-paginas`.
 - **Banco:** os aliases continuam existindo em `tipos_produto`, mas só o canônico recebe dados novos; dados antigos gravados em aliases seguem aparecendo no dashboard pelo mapeamento.
 - **Dashboard:** o botão "Atualizar" não atualiza as contagens dos filtros. Cliques rápidos em dois produtos podem mostrar o histórico errado no painel.

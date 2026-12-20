@@ -20,7 +20,7 @@ CAMINHOS: dict[str, str | None] = {
     "memoria": "/hardware/memoria-ram",
     "placa-de-video": "/hardware/placa-de-video-vga",
     "hd": "/hardware/disco-rigido-hd",
-    "ssd": "/hardware/ssd-2-5",  # so SSD 2.5" SATA (M.2 nao coberto)
+    "ssd": "/hardware/ssd-2-5",  # categoria pai: inclui SATA 2.5", M.2 SATA e NVMe (verificado 20/12)
     "fonte": "/hardware/fontes",
     "gabinete": "/perifericos/gabinetes",
     "monitores-gamer": "/computadores/monitores",

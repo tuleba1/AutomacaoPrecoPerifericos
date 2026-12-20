@@ -50,7 +50,7 @@ input:focus, select:focus, .btn:focus-visible { border-color: var(--acento); box
 
 .grid { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .panel { background: var(--panel); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); overflow: hidden; }
-.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--borda); }
+.panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--borda); }
 .panel-head h2 { font-size: 16px; }
 .count { color: var(--sub); font-weight: 400; font-size: 13px; margin-left: 6px; }
 .inline { display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: 12px; }

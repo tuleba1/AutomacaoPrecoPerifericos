@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
+from .relevancia import CATEGORIAS_COM_FILTRO_SCRAPER, nome_pertence_a_categoria
+
 PRECO_MAXIMO = Decimal("100000")
 UM_CENTAVO = Decimal("0.01")
 TAMANHO_MAX_NOME = 255
@@ -21,6 +23,7 @@ MOTIVOS = {
     "url_invalida": "URL nao absoluta ou fora do dominio da loja",
     "duplicado": "produto duplicado na mesma coleta",
     "preco_original_menor": "preco_original menor que o preco",
+    "fora_da_categoria": "nome nao combina com a categoria (acessorio, TV, combo...)",
 }
 
 
@@ -90,18 +93,28 @@ def _motivo_invalido(produto, dominio_loja: str | None) -> str | None:
     return None
 
 
-def validar_produtos(produtos, *, dominio_loja: str | None = None) -> RelatorioValidacao:
+def validar_produtos(
+    produtos, *, dominio_loja: str | None = None, categoria: str | None = None
+) -> RelatorioValidacao:
     """Separa produtos validos de descartados (com motivo).
+
+    Ordem dos motivos por produto: nome_vazio, nome_longo, preco_*, url_invalida,
+    preco_original_menor, fora_da_categoria (so se `categoria` esta em
+    CATEGORIAS_COM_FILTRO_SCRAPER) e por ultimo duplicado. Sem `categoria` nao ha filtro de tipo.
 
     Duplicatas (mesmo nome, sem diferenciar maiusculas) mantem a de menor preco.
     """
     relatorio = RelatorioValidacao()
+    filtrar_tipo = categoria in CATEGORIAS_COM_FILTRO_SCRAPER
     por_nome: dict[str, int] = {}
 
     for produto in produtos:
         motivo = _motivo_invalido(produto, dominio_loja)
         if motivo:
             relatorio.descartados.append((produto, motivo))
+            continue
+        if filtrar_tipo and not nome_pertence_a_categoria(categoria, produto.nome_produto):
+            relatorio.descartados.append((produto, "fora_da_categoria"))
             continue
 
         chave = produto.nome_produto.strip().casefold()

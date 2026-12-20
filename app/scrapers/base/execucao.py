@@ -149,11 +149,19 @@ class ExecucaoPesquisa:
             etapa = "validacao"
             dominio = urlparse(getattr(scraper, "url", "") or "").hostname
             relatorio = validar_produtos(
-                produtos, dominio_loja=dominio if isinstance(dominio, str) else None
+                produtos,
+                dominio_loja=dominio if isinstance(dominio, str) else None,
+                categoria=produto,
             )
             motivos = {**motivos_extracao}
             for chave, qtd in relatorio.motivos.items():
                 motivos[chave] = motivos.get(chave, 0) + qtd
+            fora_tipo = relatorio.motivos.get("fora_da_categoria", 0)
+            if produtos and fora_tipo / len(produtos) > 0.8:
+                logger.warning(
+                    "%s/%s: %s de %s itens descartados por fora_da_categoria (caminho da loja errado?)",
+                    nome, produto, fora_tipo, len(produtos),
+                )
             validos = len(relatorio.validos)
             descartados_validacao = relatorio.total_descartados
             logger.info(

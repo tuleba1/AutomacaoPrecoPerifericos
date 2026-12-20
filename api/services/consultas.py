@@ -5,14 +5,18 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import time
-import unicodedata
 from collections import defaultdict
 from datetime import datetime, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.scrapers.relevancia import (  # noqa: F401 - reexportados (testes importam daqui)
+    CATEGORIAS_COM_FILTRO_LISTAGEM,
+    RELEVANCIA_NOME,
+    nome_pertence_a_categoria,
+    normalizar_nome as normalizar,
+)
 from app.scrapers.categorias import (
     aliases_de,
     canonico,
@@ -28,8 +32,6 @@ TIPOS_LEGADOS = {
     "caixa-de-som": ["caixa de som"],
     "acessorios": ["acessórios"],
 }
-
-_ACENTOS = str.maketrans("áàâãäéèêëíìîïóòôõöúùûüç", "aaaaaeeeeiiiiooooouuuuc")
 
 _CACHE: dict[str, tuple[float, list[dict]]] = {}
 _CACHE_TTL = 20.0
@@ -56,12 +58,6 @@ def tipos_do_grupo(grupo: str) -> list[str]:
     for c in canonicos_do_grupo(grupo):
         tipos.update(tipos_da_categoria(c))
     return sorted(tipos)
-
-
-def normalizar(texto: str) -> str:
-    t = (texto or "").lower().translate(_ACENTOS)
-    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", " ", t).strip()
 
 
 def chave_produto(marca: str | None, nome: str) -> str:
@@ -190,6 +186,12 @@ ORDENS = {
 }
 
 
+def _manter_na_listagem(linha: dict) -> bool:
+    """Na listagem so filtra categorias sem falso negativo (CATEGORIAS_COM_FILTRO_LISTAGEM)."""
+    cat = categoria_canonica(linha["tipo_produto"])
+    return cat not in CATEGORIAS_COM_FILTRO_LISTAGEM or nome_pertence_a_categoria(cat, linha["nome_produto"])
+
+
 def listar_produtos(
     session: Session,
     *,
@@ -199,11 +201,14 @@ def listar_produtos(
     ordem: str,
     grupo: str | None = None,
     incluir_antigos: bool = False,
+    incluir_fora_do_tipo: bool = False,
     pagina: int,
     por_pagina: int,
 ) -> dict:
     desde = None if incluir_antigos else _limite_validade()  # mesma janela de KPIs/categorias/lojas
     linhas = buscar_precos_atuais(session, q=q, loja=loja, categoria=categoria, grupo=grupo, desde=desde)
+    if not incluir_fora_do_tipo:  # por linha, antes de agrupar: total e paginacao ficam coerentes
+        linhas = [r for r in linhas if _manter_na_listagem(r)]
     produtos = agrupar(linhas)
     chave, reverso = ORDENS.get(ordem, ORDENS["menor_preco"])
     produtos.sort(key=chave, reverse=reverso)
@@ -216,39 +221,23 @@ def listar_produtos(
     }
 
 
-# Paginas de categoria das lojas trazem acessorios (suportes, pads, combos); no ranking
-# so entram produtos cujo nome comeca pelo proprio tipo da categoria.
-RELEVANCIA_NOME = {
-    "mouse": re.compile(r"^mouses?\b"),
-    "teclado": re.compile(r"^teclados?\b"),
-    "headset": re.compile(r"^(headsets?|fones?|headphones?)\b"),
-    "mousepad": re.compile(r"^mouse ?pads?\b"),
-    "microfone": re.compile(r"^microfones?\b"),
-    "webcam": re.compile(r"^webcams?\b"),
-    "caixa-de-som": re.compile(r"^(caixas?( de)? som|soundbars?)\b"),
-    "processador": re.compile(r"^processador(es)?\b"),
-    "placa-mae": re.compile(r"^placas? mae\b"),
-    "memoria": re.compile(r"^memorias?\b"),
-    "placa-de-video": re.compile(r"^(placas? de video|gpu)\b"),
-    "hd": re.compile(r"^(hd|hdd|disco rigido)\b"),
-    "ssd": re.compile(r"^ssd\b"),
-    "fonte": re.compile(r"^fontes?\b"),
-    "gabinete": re.compile(r"^gabinetes?\b"),
-    "monitores-gamer": re.compile(r"^monitor(es)?\b"),
-}  # categorias sem regra (ex.: acessorios) nao sao filtradas
-
-
-def menores_precos(
-    session: Session, *, categoria: str | None, limite: int, grupo: str | None = None
+def ranking_precos(
+    session: Session,
+    *,
+    categoria: str | None,
+    limite: int,
+    grupo: str | None = None,
+    mais_caros: bool = False,
 ) -> list[dict]:
+    """Ranking por categoria. O preco do produto e o MENOR entre as lojas com oferta valida
+    (disponivel e dentro da validade); mais_caros ordena do maior para o menor desse preco."""
     produtos = agrupar(buscar_precos_atuais(session, categoria=categoria, grupo=grupo, desde=_limite_validade()))
     por_categoria: dict[str, list[dict]] = defaultdict(list)
     for p in produtos:
         melhor = next((o for o in p["lojas"] if o["menor_preco"]), None)
         if melhor is None:  # sem oferta recente/disponivel
             continue
-        regra = RELEVANCIA_NOME.get(p["categoria"])
-        if regra and not regra.search(normalizar(p["nome"])):
+        if not nome_pertence_a_categoria(p["categoria"], p["nome"]):
             continue
         por_categoria[p["categoria"]].append(
             {
@@ -262,9 +251,21 @@ def menores_precos(
         )
     resposta = []
     for cat in sorted(por_categoria, key=lambda c: (grupo_de(c) is None, grupo_de(c) or "", c)):
-        itens = sorted(por_categoria[cat], key=lambda i: i["preco"])[:limite]
+        itens = sorted(por_categoria[cat], key=lambda i: i["preco"], reverse=mais_caros)[:limite]
         resposta.append({"categoria": cat, "grupo": grupo_de(cat), "itens": itens})
     return resposta
+
+
+def menores_precos(
+    session: Session, *, categoria: str | None, limite: int, grupo: str | None = None
+) -> list[dict]:
+    return ranking_precos(session, categoria=categoria, limite=limite, grupo=grupo)
+
+
+def maiores_precos(
+    session: Session, *, categoria: str | None, limite: int, grupo: str | None = None
+) -> list[dict]:
+    return ranking_precos(session, categoria=categoria, limite=limite, grupo=grupo, mais_caros=True)
 
 
 def historico_por_pares(session: Session, pares: list[tuple[int, str]]) -> list[dict]:
