@@ -1,7 +1,7 @@
-import importlib
+﻿import importlib
 import logging
 
-from config.sites import SITE_CATALOGO, SiteConfig, pegar_site, sites_habilitados
+from config.sites import SiteConfig, pegar_site, sites_disponiveis, sites_habilitados
 from scrapers.base.BaseScraper import BaseScraper
 
 logger = logging.getLogger(__name__)
@@ -14,7 +14,7 @@ class SiteFactory:
         module = importlib.import_module(modulo_nome)
         scraper_cls = getattr(module, class_name)
         if not issubclass(scraper_cls, BaseScraper):
-            raise TypeError(f"{exec_path} não herda de BaseScraper")
+            raise TypeError(f"{exec_path} nÃ£o herda de BaseScraper")
         return scraper_cls
 
     @classmethod
@@ -24,7 +24,7 @@ class SiteFactory:
         scraper.url = site.url
         scraper.paths = list(site.paths)
         logger.info(
-            "Fábrica montou %s | exec_path=%s | url=%s | paths=%s",
+            "FÃ¡brica montou %s | exec_path=%s | url=%s | paths=%s",
             site.nome_site,
             site.exec_path,
             site.url,
@@ -42,4 +42,4 @@ class SiteFactory:
 
     @classmethod
     def disponiveis(cls) -> list[str]:
-        return list(SITE_CATALOGO)
+        return sites_disponiveis()
