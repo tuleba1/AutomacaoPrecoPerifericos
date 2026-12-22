@@ -9,7 +9,8 @@ pydantic
 alembic
 beautifulsoup4
 httpx
- 
+tzdata
+
 # Fase 2 (LLM) - deixe comentado ate integrar
 # langchain==0.3.1
 # langchain-community==0.3.1
