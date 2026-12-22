@@ -231,7 +231,7 @@ Para testar a conexão:
 .\.venv\Scripts\python.exe tools\inserir_tipos_produto_dev.py
 ```
 
-Os três scripts abortam se o banco configurado não for `pcprice_Dev`.
+Os três scripts abortam se o banco configurado não for `pcprice_Dev`. Todos aceitam `--simular` (mostra o que seria feito, sem abrir sessão de escrita). Para criar tudo de uma vez num banco vazio (tabelas base, views, sites e tipos), use `tools\preparar_banco.py` (seção 10.4).
 
 ### 4.3 Rodar os scrapers
 
@@ -462,7 +462,8 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
 - Todas as consultas usam parâmetros ligados. Os curingas `%`, `_` e `\` da busca são escapados, e tentativas como `'; DROP TABLE sites; --` não têm efeito.
 - O caractere nulo em qualquer texto retorna 422.
 - Path traversal (`/../config/...`) retorna 404.
-- A API **não tem autenticação**. Por padrão o uvicorn escuta só em `127.0.0.1`. Não exponha a API na rede sem antes adicionar autenticação e desligar o `/docs`.
+- A API **não tem autenticação**. Por padrão o uvicorn escuta só em `127.0.0.1`. Não exponha a API na rede sem antes adicionar autenticação e desligar o `/docs` (`API_DOCS=false`).
+- Em PROD (Docker), a porta é publicada só em `127.0.0.1:8000`; para acesso externo, ponha um proxy reverso com autenticação na frente (seção 10.8). `GET /api/saude` é o healthcheck e não consulta o banco.
 
 ---
 
@@ -480,6 +481,17 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
 | `<LOJA>_URL`, `<LOJA>_USER_AGENT` | — | Sobrescreve a URL e o user-agent de uma loja |
 | `PRECO_VALIDADE_DIAS` | 7 | Janela de "preço atual" na API |
 | `RUN_DB_INTEGRATION` | — | `1` ativa os testes de integração |
+| `APP_ENV` | `dev` | `dev` só opera no banco `pcprice_Dev`; `prod` exige `PROD_DB_NAME` (seção 10.2) |
+| `APP_CONTEXTO` | — | `docker` (definido pelo Dockerfile); o agendador recusa `APP_ENV=prod` sem ele |
+| `PROD_DB_NAME`, `PROD_DB_HOST` | — | Trava de PROD: nome exato do banco (obrigatório) e host esperado (opcional) |
+| `COLETA_DIAS` | — | Dias do mês da coleta agendada, ex.: `1,10,20` ou `ultimo` |
+| `COLETA_HORARIOS` | — | Horários `HH:MM`, ex.: `06:00,18:00` |
+| `COLETA_TZ` | `America/Sao_Paulo` | Fuso da agenda |
+| `COLETA_TOLERANCIA_MIN` | 15 | Atraso máximo (min) para ainda executar um disparo |
+| `COLETA_LOJAS`, `COLETA_CATEGORIAS`, `COLETA_PAUSA` | vazio | Restringem lojas/categorias e definem a pausa entre execuções; vazio = tudo |
+| `COLETA_RELATORIO_DIR` | `tests/evidencias` | Pasta dos relatórios JSON/TXT da coleta (no Docker: `/app/data/relatorios`) |
+| `SCRAPER_NO_SANDBOX` | `false` | `true` inicia o Chromium com `--no-sandbox` (só se não subir no container) |
+| `API_DOCS` | `true` | `false` desliga `/docs`, `/redoc` e `/openapi.json` |
 
 ---
 
@@ -508,3 +520,114 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
 | Média | `run_scraper.py` importa `scrapers.base.execucao`, o que depende do mapeamento do `sys.path`. Trocar por `app.scrapers...` e resolver a árvore legada `scrapers/` |
 | Média | A coleta exige que `migrar_historico_precos_dev.py` tenha rodado; sem isso, o INSERT falha |
 | Baixa | Cache de cookies corrompido derruba o scraper. Fixar a versão do `httpx` no `Requirements.txt` |
+
+---
+
+## 10. Deploy em PROD (Docker)
+
+O `docker-compose.yml` sobe dois serviços: **`coletor`** (agendador que coleta todas as lojas e categorias ativas) e **`api`** (API + dashboard). O PostgreSQL de PROD fica **fora** do compose.
+
+### 10.1 Pré-requisitos
+
+- Docker e Docker Compose v2.
+- Um PostgreSQL de PROD acessível pelo container, com um banco **vazio ou já preparado** (nunca `pcprice_Dev`).
+- `cp .env.prod.example .env.prod` e preencher (valores `CHANGE_ME`). O `.env.prod` é ignorado pelo git e pelo `.dockerignore`: segredos não entram na imagem nem no repositório.
+- Banco no próprio host: `DB_HOST=host.docker.internal` e, no Linux, descomentar o bloco `extra_hosts` (`host.docker.internal:host-gateway`) nos dois serviços do compose.
+
+### 10.2 Separação DEV/PROD
+
+- `APP_ENV=dev` (padrão): scripts e coleta só operam em `pcprice_Dev` (comportamento de sempre).
+- `APP_ENV=prod`: recusa o banco `pcprice_Dev`, exige `PROD_DB_NAME` igual (sem diferenciar maiúsculas) ao banco da conexão e, se `PROD_DB_HOST` existir, igual ao host. Qualquer divergência aborta com `ABORTADO: ...`.
+- `PROD_DB_HOST` não definido gera um aviso no log (o host não é conferido); o valor `CHANGE_ME` (também em `PROD_DB_NAME`) é recusado com erro claro.
+- **Regra do container:** com `APP_ENV=prod`, o agendador, `executar_todas_lojas.py` e todos os scripts de preparação (`preparar_banco.py` e os 4 de migração/cadastro) exigem `APP_CONTEXTO=docker` (definido pelo Dockerfile), para que um `.env` de PROD no notebook nunca dispare coleta ou escrita. Exceções: `--simular` (preparação) e `--dry-run` (coleta) não escrevem nada e funcionam fora do container; e o escape explícito `--permitir-fora-docker` nos CLIs `tools/executar_todas_lojas.py` e de preparação (o agendador `python -m coletor` não tem escape). O escape não dispensa as demais travas (`PROD_DB_NAME`); em `executar_todas_lojas.py` ele exige também `--confirmar-banco NOME` (nome exato do banco), como na preparação (`--dry-run` e `--listar` não exigem).
+- Scripts de preparação de banco fora do DEV exigem `--confirmar-banco NOME` com o nome exato do banco.
+- **API:** com `APP_ENV=prod`, o startup da API valida banco/host contra `PROD_DB_NAME`/`PROD_DB_HOST` e falha rápido (sem senha na mensagem) se divergirem. Com `APP_ENV=dev` (padrão) a API não valida o alvo (comportamento de sempre).
+
+### 10.3 Build e conferência da agenda
+
+> **Atenção:** o build Docker ainda não foi testado nesta máquina (sem Docker disponível); a primeira build em PROD é o primeiro teste real. Faça o smoke test do item 10.5 antes de `up -d`.
+
+```bash
+docker compose build
+docker compose run --rm coletor --mostrar-agenda
+```
+
+`--mostrar-agenda` valida `COLETA_*` e lista as próximas 5 coletas; não acessa o banco nem as lojas. Imagens: `precos-coletor:prod` (base `mcr.microsoft.com/playwright/python:v<versão do playwright em Requirements.lock>-noble`, com Chromium) e `precos-api:prod` (`python:3.12-slim`, sem navegador). A versão do Playwright é fixa e igual à tag da imagem; para atualizar, mude as duas juntas (`ARG PLAYWRIGHT_VERSION` no Dockerfile e `playwright==` no `Requirements.lock`; um teste confere).
+
+### 10.4 Preparar o banco de PROD (uma vez)
+
+1. Faça backup, se o banco já tiver dados: `pg_dump -Fc -h <host> -U <usuario> <banco> > backup.dump`.
+2. Veja o plano sem escrever nada:
+   ```bash
+   docker compose run --rm --entrypoint python coletor tools/preparar_banco.py --simular
+   ```
+3. Aplique, confirmando o nome exato do banco:
+   ```bash
+   docker compose run --rm --entrypoint python coletor tools/preparar_banco.py --confirmar-banco NOME_DO_BANCO
+   ```
+
+A preparação **desativa** (`ativo = false`, sem apagar linhas) os tipos plurais antigos `fontes` e `placas-mae`, que foram substituídos por `fonte` e `placa-mae`. Nenhum dado é removido.
+
+O `preparar_banco.py` é idempotente e roda numa única transação (qualquer erro desfaz tudo): aplica `database/schema/baseline.sql` (tabelas base, índices e o tipo `status_execucao`), as colunas e views de histórico, os 3 sites e os tipos de produto com `categoria_template`, e verifica o resultado. O `baseline.sql` foi derivado do banco DEV por consultas somente leitura (o `pg_dump` não estava disponível) e conferido contra ele; se o schema do DEV mudar, atualize o arquivo.
+
+### 10.5 Subir, acompanhar e operar
+
+**Smoke test obrigatório antes de subir** (valida banco, lock, Chromium e uma loja real, com 1 página). Atenção: ele **grava dados reais no banco de PROD** (uma categoria, 1 página, na Kabum):
+
+```bash
+docker compose run --rm coletor --agora --lojas kabum --categorias mouse --max-paginas 1
+```
+
+Se o Chromium falhar ao iniciar (erro de sandbox/`clone`/`seccomp`), em ordem de preferência:
+
+1. Usar o perfil seccomp recomendado pela Playwright: baixe `seccomp_profile.json` do repositório da Playwright, ao lado do compose, e descomente `security_opt: - seccomp=./seccomp_profile.json` no serviço `coletor`.
+2. Último recurso: `SCRAPER_NO_SANDBOX=true` no `.env.prod`. Troca de segurança: o Chromium roda sem o sandbox próprio (menos isolamento contra páginas maliciosas); o risco é reduzido porque o container já roda como usuário não-root (`app`), sem portas publicadas. Mantenha `false` (padrão) se o teste passar.
+
+Só depois de o smoke test terminar com sucesso:
+
+```bash
+docker compose up -d
+docker compose logs -f coletor
+docker compose ps
+```
+
+Coleta manual imediata (usa o lock; retorna 75 se já houver coleta rodando):
+
+```bash
+docker compose run --rm coletor --agora
+docker compose run --rm coletor --agora --lojas kabum --categorias mouse --max-paginas 1
+```
+
+Relatórios JSON/TXT de cada coleta ficam no volume `coletor_dados` (`/app/data/relatorios`); cookies das lojas, no volume `coletor_cookies`.
+
+### 10.6 Agenda
+
+Edite `COLETA_DIAS`/`COLETA_HORARIOS` no `.env.prod` e rode `docker compose up -d --force-recreate coletor`.
+
+- **Dias:** 1 a 31 e/ou `ultimo`. Dia 29/30/31 em mês curto vira o último dia do mês, **uma vez só** (com `29,30,31` em fevereiro de 2027 a coleta roda dia 28 apenas).
+- **Horários:** `HH:MM` no fuso `COLETA_TZ`. Hora inexistente por horário de verão avança para a seguinte; hora repetida dispara só na primeira vez.
+- **Disparo perdido** (container desligado, ou atraso maior que `COLETA_TOLERANCIA_MIN`): é pulado com log, sem recuperar. O próximo disparo é sempre calculado a partir do fim da coleta; nunca há fila.
+- Coletas são seriais, e um lock no PostgreSQL (`pg_try_advisory_lock`) impede duas simultâneas, inclusive entre o agendador e um `--agora`.
+- Uma coleta com falha (código 1) ou exceção é registrada no log e o agendador segue. Se o banco estiver fora do ar no disparo (não consegue adquirir o lock), o disparo é pulado com log e o agendador segue para o próximo, sem retry. Em `--agora`, isso retorna código 1 com mensagem clara.
+- **Reinício em loop:** configuração inválida derruba o serviço na inicialização e, com `restart: unless-stopped`, o container reinicia repetidamente. Diagnostique com `docker compose logs coletor` (a mensagem `ERRO DE CONFIGURACAO` ou `ABORTADO` cita a causa) e valide a agenda com `docker compose run --rm coletor --mostrar-agenda`. Corrija o `.env.prod` e rode `docker compose up -d --force-recreate coletor`.
+- **Encerramento (SIGTERM):** o `docker stop`/`down` não interrompe a loja em andamento: as demais lojas/categorias viram `pulado (encerrando)`, o relatório é gravado e o processo sai. `stop_grace_period` é de 300 s; se uma categoria demorar mais, o Docker mata o processo (o lock é liberado pelo PostgreSQL ao cair a conexão).
+- **Lock e pooler:** o lock usa conexão dedicada com keepalives TCP. O advisory lock é da sessão, então é **incompatível com PgBouncer em modo `transaction`**: conecte direto no PostgreSQL ou use pooler em modo `session`.
+
+### 10.7 Novos grupos e tipos de produto
+
+As categorias vêm de `tipos_produto` (ativos) no banco, então um grupo/tipo novo entra na coleta sem mudar o agendador: cadastre o tipo (com `categoria_template`) e implemente o scraper/caminho da categoria como descrito na seção 2.2. Para PROD, inclua o tipo em `tools/inserir_tipos_produto_dev.py` (usado pelo `preparar_banco.py`) e rode `preparar_banco.py` de novo (é idempotente). `COLETA_CATEGORIAS` pode restringir a coleta.
+
+### 10.8 Acesso à API
+
+A porta 8000 só é publicada em `127.0.0.1` do servidor e `/docs` fica desligado (`API_DOCS=false`). A API **não tem autenticação**: para acesso externo, use um proxy reverso (nginx, Caddy, Traefik) com HTTPS e autenticação. O container da API roda como usuário não-root, com sistema de arquivos somente leitura e sem capabilities.
+
+### 10.9 Solução de problemas
+
+- **Cloudflare/403/429 em IP de datacenter:** as lojas (principalmente Terabyte) podem bloquear IPs de servidor. Após 3 bloqueios seguidos, a coleta pula o restante da loja; as outras seguem. Alternativas: outro IP/egress, ou rodar a coleta de outra rede.
+- **Chromium cai ou trava:** o `shm_size: 1gb` já está no compose; aumente `mem_limit` se houver `OOM`. Evite `ipc: host`.
+- **Chromium não inicia no container:** como último recurso, `SCRAPER_NO_SANDBOX=true` no `.env.prod` (reduz o isolamento do navegador).
+- **Cookies antigos/bloqueio persistente:** remova o volume: `docker compose down` e `docker volume rm precos-prod_coletor_cookies`.
+- **`ABORTADO: ...` ao iniciar:** confira `APP_ENV`, `PROD_DB_NAME`, `PROD_DB_HOST` e `DB_*` no `.env.prod`.
+- **`ERRO DE CONFIGURACAO` na agenda:** a mensagem cita a variável e o valor inválido; valide com `--mostrar-agenda`.
+- **Variáveis vazias:** não deixe `PICHAU_MAX_PAGINAS=` (e similares) definidas e vazias; comente a linha.
+- O `docker compose` lê o `.env.prod` já no `build`/`config`: o arquivo precisa existir.

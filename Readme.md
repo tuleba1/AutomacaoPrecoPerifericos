@@ -117,6 +117,22 @@ em `CATEGORY_TEMPLATE_CATALOG` e, se necessario, configure
    ```
    Docs interativas em http://localhost:8000/docs
 
+## Deploy em PROD (Docker)
+
+`docker-compose.yml` sobe o `coletor` (coleta agendada de todas as lojas e categorias ativas, em
+dias do mes e horarios definidos por `COLETA_DIAS` / `COLETA_HORARIOS`) e a `api` (API + dashboard).
+O PostgreSQL de PROD fica fora do compose.
+
+```bash
+cp .env.prod.example .env.prod        # preencha; nao commite
+docker compose build
+docker compose run --rm coletor --mostrar-agenda
+docker compose up -d
+```
+
+Detalhes (preparacao do banco, agenda, seguranca, troubleshooting) em
+`docs/SCRAPERS_E_DASHBOARD.md`, secao 10. Em dev, `APP_ENV=dev` (padrao) so opera em `pcprice_Dev`.
+
 ## Endpoints
 
 - `GET /produtos` — preco mais recente de cada produto por loja. Filtro opcional `?loja=kabum`.
@@ -147,7 +163,7 @@ devem sobrescrever `pesquisar_produto` ou `extrair_preco` no scraper da loja.
 
 ## Proximos passos sugeridos
 
-- Agendamento automatico (cron ou APScheduler) para rodar `scrapers.run_scrapers` periodicamente.
+- ~~Agendamento automatico~~ feito: `python -m coletor` (ver Deploy em PROD).
 - Alertas de queda de preco (checar no `salvar()` se o novo preco < minimo historico e disparar Telegram/e-mail).
 - Scrapers para Amazon e Terabyte seguindo o mesmo padrao de `BaseScraper`.
 - Camada LangChain/LlamaIndex consultando o Postgres (ou um index vetorial sobre os nomes de produto) para perguntas em linguagem natural.
