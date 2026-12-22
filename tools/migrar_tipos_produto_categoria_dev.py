@@ -1,7 +1,8 @@
 ﻿"""Migração DEV: adiciona categoria_template em tipos_produto e normaliza plurais.
 
 Uso:
-  .\\.venv\\Scripts\\python.exe tools\\migrar_tipos_produto_categoria_dev.py
+  .\\.venv\\Scripts\\python.exe tools\\migrar_tipos_produto_categoria_dev.py [--simular]
+  (PROD: APP_ENV=prod ... --confirmar-banco NOME)
 
 O que faz:
   - Garante a coluna public.tipos_produto.categoria_template.
@@ -9,31 +10,15 @@ O que faz:
   - Desativa (ativo=false) os tipos em plural: 'fontes' e 'placas-mae'.
 
 Segurança:
-  - ABORTA se o banco configurado NÃO parecer ser o DEV (pcprice_Dev).
+  - ABORTA se o banco configurado não for o DEV (pcprice_Dev), salvo PROD confirmado.
   - Não remove tabelas nem altera schema fora de tipos_produto.
 """
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 from sqlalchemy import text
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
-
-from database.connection import DATABASE_URL, SessionLocal
-
-
-def _validar_banco_dev() -> None:
-    url = (DATABASE_URL or "").lower()
-    if "pcprice_dev" not in url and "pcprice_dev" not in url.replace("_", ""):
-        raise SystemExit(
-            "ABORTADO: DATABASE_URL não parece apontar para o banco DEV (pcprice_Dev).\n"
-            f"DATABASE_URL={DATABASE_URL!r}"
-        )
+from _dev_guard import exigir_alvo_preparacao, parser_preparacao
 
 
 def _garantir_coluna_categoria(session) -> None:
@@ -143,25 +128,41 @@ def _contar_ativos(session) -> int:
     return int(session.execute(q).scalar() or 0)
 
 
-def main() -> int:
-    _validar_banco_dev()
+def aplicar(session) -> dict[str, int]:
+    """Aplica a migracao (nao faz commit). Retorna contagens."""
+    ativos_antes = _contar_ativos(session)
+    _garantir_coluna_categoria(session)
+    atualizados = _atualizar_categorias(session)
+    desativados = _desativar_plurais(session)
+    return {
+        "ativos_antes": ativos_antes,
+        "ativos_depois": _contar_ativos(session),
+        "atualizados": atualizados,
+        "desativados": desativados,
+    }
+
+
+def main(argv=None) -> int:
+    args = parser_preparacao(__doc__.splitlines()[0]).parse_args(argv)
+    banco, _ = exigir_alvo_preparacao(
+        args.confirmar_banco, args.simular, args.permitir_fora_docker
+    )
+    if args.simular:
+        print(f"SIMULACAO (banco={banco}): nada sera escrito")
+        print("ALTER TABLE public.tipos_produto ADD COLUMN IF NOT EXISTS categoria_template VARCHAR(30);")
+        print("UPDATE tipos_produto SET categoria_template (perifericos | hardware | monitores) por tipo;")
+        print("UPDATE tipos_produto SET ativo = FALSE para 'fontes' e 'placas-mae';")
+        return 0
+    from database.connection import SessionLocal
 
     with SessionLocal() as session:
-        ativos_antes = _contar_ativos(session)
-
-        _garantir_coluna_categoria(session)
-        atualizados = _atualizar_categorias(session)
-        desativados = _desativar_plurais(session)
-
+        r = aplicar(session)
         session.commit()
-
-        ativos_depois = _contar_ativos(session)
-
-    print("OK: migração aplicada (DEV)")
-    print(f"Ativos antes: {ativos_antes}")
-    print(f"Ativos depois: {ativos_depois}")
-    print(f"Linhas com categoria_template atualizadas: {atualizados}")
-    print(f"Tipos desativados (plurais): {desativados}")
+    print(f"OK: migração aplicada ({banco})")
+    print(f"Ativos antes: {r['ativos_antes']}")
+    print(f"Ativos depois: {r['ativos_depois']}")
+    print(f"Linhas com categoria_template atualizadas: {r['atualizados']}")
+    print(f"Tipos desativados (plurais): {r['desativados']}")
     return 0
 
 

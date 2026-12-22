@@ -6,14 +6,14 @@ Uso:
 - Adiciona colunas url_produto, disponivel, preco_original em pesquisa_preco.
 - Cria indice (id_site, nome_produto, data_pesquisa).
 - Cria/atualiza as views v_preco_atual e v_historico_diario.
-Aborta se o banco nao for o DEV.
+Aborta se o banco nao for o DEV (PROD: --confirmar-banco NOME; --simular so mostra o SQL).
 """
 
 from __future__ import annotations
 
 from sqlalchemy import text
 
-from _dev_guard import exigir_banco_dev
+from _dev_guard import exigir_alvo_preparacao, parser_preparacao
 
 COMANDOS = [
     "ALTER TABLE public.pesquisa_preco ADD COLUMN IF NOT EXISTS url_produto text",
@@ -52,18 +52,33 @@ COMANDOS = [
 ]
 
 
-def main() -> None:
-    banco = exigir_banco_dev()
+def aplicar(session) -> tuple[int, int]:
+    """Executa COMANDOS (nao faz commit). Retorna (linhas em v_preco_atual, linhas em v_historico_diario)."""
+    for comando in COMANDOS:
+        session.execute(text(comando))
+    total = session.execute(text("SELECT count(*) FROM public.v_preco_atual")).scalar()
+    dias = session.execute(text("SELECT count(*) FROM public.v_historico_diario")).scalar()
+    return total, dias
+
+
+def main(argv=None) -> int:
+    args = parser_preparacao(__doc__.splitlines()[0]).parse_args(argv)
+    banco, _ = exigir_alvo_preparacao(
+        args.confirmar_banco, args.simular, args.permitir_fora_docker
+    )
+    if args.simular:
+        print(f"SIMULACAO (banco={banco}): nada sera escrito")
+        for comando in COMANDOS:
+            print(" ".join(comando.split()) + ";")
+        return 0
     from database.connection import SessionLocal
 
     with SessionLocal() as session:
-        for comando in COMANDOS:
-            session.execute(text(comando))
+        total, dias = aplicar(session)
         session.commit()
-        total = session.execute(text("SELECT count(*) FROM public.v_preco_atual")).scalar()
-        dias = session.execute(text("SELECT count(*) FROM public.v_historico_diario")).scalar()
     print(f"OK ({banco}): v_preco_atual={total} linhas | v_historico_diario={dias} linhas")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

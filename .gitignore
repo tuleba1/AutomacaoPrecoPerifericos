@@ -1,5 +1,9 @@
-# Ambiente e secrets
+# Ambiente e secrets (os modelos .env.example e .env.prod.example sao versionados)
 .env
+.env.*
+!.env.example
+!.env.prod.example
+.env.prod
 venv/
 .venv/
 env/
@@ -35,3 +39,6 @@ Thumbs.db
 # Cookies de sessao e evidencias de coleta
 .cache_cookies/
 tests/evidencias/
+
+# Dados de execucao locais (relatorios do coletor em Docker)
+data/
