@@ -19,6 +19,9 @@ SCRAPER_USER_AGENT = os.getenv(
     "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
 )
 SCRAPER_HEADLESS = os.getenv("SCRAPER_HEADLESS", "true").lower() == "true"
+# Docker/root: o sandbox do Chromium pode nao funcionar; so ative se necessario (reduz isolamento).
+SCRAPER_NO_SANDBOX = os.getenv("SCRAPER_NO_SANDBOX", "false").strip().lower() == "true"
+SCRAPER_LAUNCH_ARGS = ["--no-sandbox"] if SCRAPER_NO_SANDBOX else []
 PRODUCT_NAME = os.getenv("PRODUCT_NAME", "").strip().lower()
 SITES_ENABLED = csv_env(
     "SITES_ENABLED",

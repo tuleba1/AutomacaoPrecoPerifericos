@@ -15,7 +15,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from config.settings import SCRAPER_HEADLESS
+from config.settings import SCRAPER_HEADLESS, SCRAPER_LAUNCH_ARGS
 
 from ...base.produto_utils import (
     ProdutoColetado,
@@ -113,7 +113,7 @@ class TerabytePerifericosTemplate(TerabyteScraper):
         if self._page is not None:
             return
         self._pw = sync_playwright().start()
-        self._browser = self._pw.chromium.launch(headless=SCRAPER_HEADLESS)
+        self._browser = self._pw.chromium.launch(headless=SCRAPER_HEADLESS, args=SCRAPER_LAUNCH_ARGS)
         contexto = self._browser.new_context(
             locale="pt-BR", user_agent=self.headers.get("User-Agent")
         )

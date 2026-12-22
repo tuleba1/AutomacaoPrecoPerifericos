@@ -1,0 +1,28 @@
+# Segredos e configuracao local
+.env
+.env.*
+!.env.example
+!.env.prod.example
+app.conf
+
+# Ambiente, VCS e IDE
+.venv
+venv
+.git
+.gitignore
+.vscode
+.idea
+
+# Artefatos locais
+.cache_cookies
+tests/evidencias
+data/
+Pagina*.html
+_patch.diff
+**/__pycache__
+**/*.pyc
+**/*.pyo
+
+# Legado e testes nao entram na imagem de execucao
+scrapers/
+docs/

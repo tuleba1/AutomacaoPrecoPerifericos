@@ -1,0 +1,44 @@
+# Requirements.lock - versoes fixas para a imagem Docker (pip install -r Requirements.lock).
+# Gerado de `pip freeze` do .venv local (Python 3.15), sem PySide6/shiboken6 (so os visualizers
+# desktop usam). NAO foi validado em Python 3.12 (Docker indisponivel na maquina de geracao):
+# valide com `docker compose build` e, se algum pin nao instalar, regenere dentro do container:
+#   docker run --rm -v "${PWD}:/w" python:3.12-slim sh -c "pip install -r /w/Requirements.txt && pip freeze"
+# A versao de `playwright` abaixo DEVE ser igual a tag da imagem mcr.microsoft.com/playwright/python
+# usada no Dockerfile (coletor): o teste tests/test_docker_arquivos.py confere isso.
+# uvicorn[standard] traz uvloop/httptools/websockets/watchfiles; uvloop (so Linux) nao esta fixado.
+alembic==1.20.1
+annotated-doc==0.0.5
+annotated-types==0.8.0
+anyio==4.16.0
+beautifulsoup4==4.15.0
+certifi==2026.10.23
+charset-normalizer==3.5.2
+click==8.5.0
+fastapi==0.162.0
+greenlet==3.5.6
+h11==0.16.0
+httpcore==1.0.9
+httptools==0.9.0
+httpx==0.29.0
+idna==3.20
+Mako==1.4.3
+MarkupSafe==3.0.4
+opentelemetry-api==1.45.2
+playwright==1.64.1
+psycopg2-binary==2.9.13
+pydantic==2.14.2
+pydantic_core==2.50.2
+pyee==14.0.0
+python-dotenv==1.2.4
+PyYAML==6.0.3
+requests==2.34.2
+soupsieve==4.0
+SQLAlchemy==2.1.7
+starlette==1.10.0
+typing-inspection==0.4.4
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.0
+uvicorn[standard]==0.54.0
+watchfiles==1.3.0
+websockets==17.4

@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 import requests
 
-from config.settings import PRODUCT_NAME, SCRAPER_HEADLESS
+from config.settings import PRODUCT_NAME, SCRAPER_HEADLESS, SCRAPER_LAUNCH_ARGS
 from app.domain.BasePesquisa import BasePesquisa
 
 logging.basicConfig(
@@ -68,7 +68,7 @@ class BaseScraper(BasePesquisa):
 
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(headless=SCRAPER_HEADLESS)
+                browser = p.chromium.launch(headless=SCRAPER_HEADLESS, args=SCRAPER_LAUNCH_ARGS)
                 ctx = browser.new_context(
                     user_agent=self.headers.get("User-Agent"),
                     locale="pt-BR",
