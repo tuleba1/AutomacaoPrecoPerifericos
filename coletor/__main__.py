@@ -96,7 +96,7 @@ def _preparar_coleta(env: Mapping[str, str], args: argparse.Namespace | None = N
     deve_parar: callback opcional repassado a executar_coleta (encerrar entre lojas/categorias).
     """
     modulo = carregar_coleta()
-    from _dev_guard import exigir_alvo_coleta
+    from guarda_ambiente import exigir_alvo_coleta
 
     # Sem permitir_fora_docker de proposito: o coletor so roda no Docker (_travas_de_ambiente ja
     # exigiu APP_CONTEXTO=docker); o escape existe apenas nos CLIs manuais de tools/.

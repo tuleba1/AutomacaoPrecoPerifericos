@@ -1,7 +1,7 @@
 ﻿"""Migração DEV: adiciona categoria_template em tipos_produto e normaliza plurais.
 
 Uso:
-  .\\.venv\\Scripts\\python.exe tools\\migrar_tipos_produto_categoria_dev.py [--simular]
+  .\\.venv\\Scripts\\python.exe tools\\migrar_tipos_produto_categoria.py [--simular]
   (PROD: APP_ENV=prod ... --confirmar-banco NOME)
 
 O que faz:
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from _dev_guard import exigir_alvo_preparacao, parser_preparacao
+from guarda_ambiente import exigir_alvo_preparacao, parser_preparacao
 
 
 def _garantir_coluna_categoria(session) -> None:

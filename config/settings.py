@@ -1,8 +1,8 @@
 import os
 
-from dotenv import load_dotenv
+from config.arquivo_env import carregar_ambiente
 
-load_dotenv()
+carregar_ambiente()
 
 
 def csv_env(name: str, default: str, *, lowercase: bool = False) -> list[str]:

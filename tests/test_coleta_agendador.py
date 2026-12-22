@@ -287,7 +287,7 @@ class CliTests(unittest.TestCase):
         lock = LockFalso()
         with patch.object(cli, "carregar_coleta", return_value=modulo), \
              patch("coletor.coleta.carregar_coleta", return_value=modulo), \
-             patch("_dev_guard.exigir_alvo_coleta", return_value="pcprice_Dev"), \
+             patch("guarda_ambiente.exigir_alvo_coleta", return_value="pcprice_Dev"), \
              patch.object(cli, "LockAdvisoryPostgres", return_value=lock):
             codigo, _, _ = self.rodar(
                 ["--agora", "--lojas", "kabum", "--categorias", "mouse", "--max-paginas", "1"], {}

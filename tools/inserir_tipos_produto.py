@@ -1,7 +1,7 @@
 ﻿"""Insere tipos_produto faltantes no banco DEV (idempotente).
 
 Uso:
-  .\\.venv\\Scripts\\python.exe tools\\inserir_tipos_produto_dev.py [--simular]
+  .\\.venv\\Scripts\\python.exe tools\\inserir_tipos_produto.py [--simular]
   (PROD: APP_ENV=prod ... --confirmar-banco NOME)
 
 Segurança:
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from _dev_guard import exigir_alvo_preparacao, parser_preparacao
+from guarda_ambiente import exigir_alvo_preparacao, parser_preparacao
 
 
 def _tipos_para_inserir() -> list[tuple[str, str]]:

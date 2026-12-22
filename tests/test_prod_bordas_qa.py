@@ -25,12 +25,12 @@ from zoneinfo import ZoneInfo
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "tools"))
 
-import _dev_guard  # noqa: E402
+import guarda_ambiente  # noqa: E402
 import executar_todas_lojas as etl  # noqa: E402
-import inserir_sites_dev  # noqa: E402
-import inserir_tipos_produto_dev  # noqa: E402
-import migrar_historico_precos_dev  # noqa: E402
-import migrar_tipos_produto_categoria_dev  # noqa: E402
+import inserir_sites  # noqa: E402
+import inserir_tipos_produto  # noqa: E402
+import migrar_historico_precos  # noqa: E402
+import migrar_tipos_produto_categoria  # noqa: E402
 import preparar_banco  # noqa: E402
 from coletor import __main__ as cli  # noqa: E402
 from coletor import agendador  # noqa: E402
@@ -47,8 +47,8 @@ from config.ambiente import AmbienteInvalido, ambiente_atual, validar_alvo  # no
 
 SP = ZoneInfo("America/Sao_Paulo")
 SENHA = "S3nh@-Ultra-Secreta-123"
-SCRIPTS = (preparar_banco, inserir_sites_dev, inserir_tipos_produto_dev,
-           migrar_historico_precos_dev, migrar_tipos_produto_categoria_dev)
+SCRIPTS = (preparar_banco, inserir_sites, inserir_tipos_produto,
+           migrar_historico_precos, migrar_tipos_produto_categoria)
 PROD_ENV = {"APP_ENV": "prod", "APP_CONTEXTO": "docker", "PROD_DB_NAME": "pcprice_prod", "PROD_DB_HOST": "db.interno"}
 ENV_CHAVES = ("APP_ENV", "PROD_DB_NAME", "PROD_DB_HOST", "APP_CONTEXTO")
 
@@ -532,7 +532,7 @@ class CliBordasTests(unittest.TestCase):
         lock = LockSeq(True)
         with patch.object(cli, "carregar_coleta", return_value=modulo), \
              patch("coletor.coleta.carregar_coleta", return_value=modulo), \
-             patch("_dev_guard.exigir_alvo_coleta", return_value="pcprice_Dev"), \
+             patch("guarda_ambiente.exigir_alvo_coleta", return_value="pcprice_Dev"), \
              patch.object(cli, "LockAdvisoryPostgres", return_value=lock):
             codigo, _, erro = self.rodar(["--agora", "--lojas", "amazon"], {})
         self.assertEqual(codigo, 2)
@@ -570,21 +570,21 @@ class AmbienteComportamentoTests(unittest.TestCase):
 
     def test_guarda_dev_nao_aceita_prod_com_prod_db_name_igual(self):
         with ambiente({"APP_ENV": "PROD", "PROD_DB_NAME": "PCPRICE_DEV"}), \
-             patch.object(_dev_guard, "engine", engine_com_senha("pcprice_Dev")):
+             patch.object(guarda_ambiente, "engine", engine_com_senha("pcprice_Dev")):
             with self.assertRaises(SystemExit):
-                _dev_guard.exigir_alvo_coleta()
+                guarda_ambiente.exigir_alvo_coleta()
 
     def test_prod_case_insensitive_no_banco_e_host(self):
         env = {"APP_ENV": "PROD", "APP_CONTEXTO": "docker", "PROD_DB_NAME": "PcPrice_PROD", "PROD_DB_HOST": " DB.Interno "}
-        with ambiente(env), patch.object(_dev_guard, "engine", engine_com_senha("pcprice_prod", "db.INTERNO")):
-            self.assertEqual(_dev_guard.exigir_alvo_coleta(), "pcprice_prod")
+        with ambiente(env), patch.object(guarda_ambiente, "engine", engine_com_senha("pcprice_prod", "db.INTERNO")):
+            self.assertEqual(guarda_ambiente.exigir_alvo_coleta(), "pcprice_prod")
 
     def test_host_divergente_ou_ausente_recusa(self):
         for host in ("outro.host", "db.interno.evil", "", None, "localhost"):
             with self.subTest(host), ambiente(PROD_ENV), \
-                 patch.object(_dev_guard, "engine", engine_com_senha("pcprice_prod", host)):
+                 patch.object(guarda_ambiente, "engine", engine_com_senha("pcprice_prod", host)):
                 with self.assertRaises(SystemExit) as cm:
-                    _dev_guard.exigir_alvo_coleta()
+                    guarda_ambiente.exigir_alvo_coleta()
                 self.assertIn("PROD_DB_HOST", str(cm.exception))
 
     def test_prod_banco_com_nome_do_dev_em_qualquer_caixa(self):
@@ -620,12 +620,12 @@ class SenhaNuncaApareceTests(unittest.TestCase):
             ({"APP_ENV": "invalido"}, "pcprice_prod", "db.interno"),
         ]
         for env, banco, host in cenarios:
-            for chamada in (lambda: _dev_guard.exigir_alvo_coleta(),
-                            lambda: _dev_guard.exigir_alvo_preparacao(None, False),
-                            lambda: _dev_guard.exigir_alvo_preparacao("errado", False),
-                            lambda: _dev_guard.exigir_banco_dev()):
+            for chamada in (lambda: guarda_ambiente.exigir_alvo_coleta(),
+                            lambda: guarda_ambiente.exigir_alvo_preparacao(None, False),
+                            lambda: guarda_ambiente.exigir_alvo_preparacao("errado", False),
+                            lambda: guarda_ambiente.exigir_banco_dev()):
                 with self.subTest(env=env, banco=banco, host=host), ambiente(env), \
-                     patch.object(_dev_guard, "engine", engine_com_senha(banco, host)):
+                     patch.object(guarda_ambiente, "engine", engine_com_senha(banco, host)):
                     texto = self._coletar(chamada)
                 self.assertNotIn(SENHA, texto)
                 self.assertNotIn("S3nh@", texto)
@@ -634,7 +634,7 @@ class SenhaNuncaApareceTests(unittest.TestCase):
         for modulo in SCRIPTS:
             for env, banco in ((PROD_ENV, "pcprice_prod"), ({"APP_ENV": "dev"}, "pcprice_Dev")):
                 with self.subTest(modulo=modulo.__name__, banco=banco), ambiente(env), \
-                     patch.object(_dev_guard, "engine", engine_com_senha(banco)), \
+                     patch.object(guarda_ambiente, "engine", engine_com_senha(banco)), \
                      patch("database.connection.SessionLocal") as sessao:
                     texto = self._coletar(lambda: modulo.main(["--simular"]))
                 sessao.assert_not_called()
@@ -645,7 +645,7 @@ class PreparacaoSegurancaTests(unittest.TestCase):
     def test_simular_em_prod_nunca_abre_sessao_nem_toca_no_engine_em_nenhum_script(self):
         for modulo in SCRIPTS:
             with self.subTest(modulo.__name__), ambiente(PROD_ENV), \
-                 patch.object(_dev_guard, "engine", engine_com_senha("pcprice_prod")), \
+                 patch.object(guarda_ambiente, "engine", engine_com_senha("pcprice_prod")), \
                  patch("database.connection.SessionLocal") as sessao, \
                  contextlib.redirect_stdout(io.StringIO()) as saida:
                 codigo = modulo.main(["--simular"])
@@ -656,10 +656,10 @@ class PreparacaoSegurancaTests(unittest.TestCase):
     def test_simular_em_prod_nao_executa_nenhuma_etapa(self):
         etapas = [
             patch.object(preparar_banco, "_aplicar_baseline", side_effect=AssertionError("baseline")),
-            patch.object(migrar_historico_precos_dev, "aplicar", side_effect=AssertionError("historico")),
-            patch.object(inserir_sites_dev, "aplicar", side_effect=AssertionError("sites")),
-            patch.object(migrar_tipos_produto_categoria_dev, "aplicar", side_effect=AssertionError("migrar")),
-            patch.object(inserir_tipos_produto_dev, "aplicar", side_effect=AssertionError("tipos")),
+            patch.object(migrar_historico_precos, "aplicar", side_effect=AssertionError("historico")),
+            patch.object(inserir_sites, "aplicar", side_effect=AssertionError("sites")),
+            patch.object(migrar_tipos_produto_categoria, "aplicar", side_effect=AssertionError("migrar")),
+            patch.object(inserir_tipos_produto, "aplicar", side_effect=AssertionError("tipos")),
             patch.object(preparar_banco, "verificar", side_effect=AssertionError("verificar")),
         ]
         with contextlib.ExitStack() as pilha:
@@ -674,7 +674,7 @@ class PreparacaoSegurancaTests(unittest.TestCase):
             for env in envs:
                 for argv in argvs:
                     with self.subTest(modulo=modulo.__name__, env=env, argv=argv), ambiente(env), \
-                         patch.object(_dev_guard, "engine", engine_com_senha("pcprice_prod")), \
+                         patch.object(guarda_ambiente, "engine", engine_com_senha("pcprice_prod")), \
                          patch("database.connection.SessionLocal") as sessao, \
                          contextlib.redirect_stdout(io.StringIO()):
                         with self.assertRaises(SystemExit) as cm:
@@ -685,16 +685,16 @@ class PreparacaoSegurancaTests(unittest.TestCase):
     def test_prod_banco_dev_recusa_mesmo_com_confirmar_banco(self):
         for modulo in SCRIPTS:
             with self.subTest(modulo.__name__), ambiente(PROD_ENV), \
-                 patch.object(_dev_guard, "engine", engine_com_senha("pcprice_Dev")), \
+                 patch.object(guarda_ambiente, "engine", engine_com_senha("pcprice_Dev")), \
                  patch("database.connection.SessionLocal") as sessao, contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     modulo.main(["--confirmar-banco", "pcprice_Dev"])
             sessao.assert_not_called()
 
     def test_prod_banco_sem_nome_recusa(self):
-        with ambiente(PROD_ENV), patch.object(_dev_guard, "engine", engine_com_senha(None)):
+        with ambiente(PROD_ENV), patch.object(guarda_ambiente, "engine", engine_com_senha(None)):
             with self.assertRaises(SystemExit):
-                _dev_guard.exigir_alvo_preparacao("", False)
+                guarda_ambiente.exigir_alvo_preparacao("", False)
 
 
 # ----------------------------------------------------------------------- preparar_banco
@@ -710,10 +710,10 @@ class PrepararBancoBordasTests(unittest.TestCase):
 
         return [
             patch.object(preparar_banco, "_aplicar_baseline", side_effect=etapa("baseline", "b")),
-            patch.object(migrar_historico_precos_dev, "aplicar", side_effect=etapa("historico", (1, 2))),
-            patch.object(inserir_sites_dev, "aplicar", side_effect=etapa("sites", [])),
-            patch.object(migrar_tipos_produto_categoria_dev, "aplicar", side_effect=etapa("migrar_tipos", {"atualizados": 0, "desativados": 0})),
-            patch.object(inserir_tipos_produto_dev, "aplicar", side_effect=etapa("tipos", (0, 1))),
+            patch.object(migrar_historico_precos, "aplicar", side_effect=etapa("historico", (1, 2))),
+            patch.object(inserir_sites, "aplicar", side_effect=etapa("sites", [])),
+            patch.object(migrar_tipos_produto_categoria, "aplicar", side_effect=etapa("migrar_tipos", {"atualizados": 0, "desativados": 0})),
+            patch.object(inserir_tipos_produto, "aplicar", side_effect=etapa("tipos", (0, 1))),
             patch.object(preparar_banco, "verificar", side_effect=etapa("verificar", [])),
         ]
 
@@ -725,7 +725,7 @@ class PrepararBancoBordasTests(unittest.TestCase):
             for p in self._patch_etapas(ordem, etapa):
                 pilha.enter_context(p)
             pilha.enter_context(ambiente({"APP_ENV": "dev"}))
-            pilha.enter_context(patch.object(_dev_guard, "engine", engine_com_senha("pcprice_Dev")))
+            pilha.enter_context(patch.object(guarda_ambiente, "engine", engine_com_senha("pcprice_Dev")))
             pilha.enter_context(patch("database.connection.SessionLocal", return_value=sessao))
             saida = pilha.enter_context(contextlib.redirect_stdout(io.StringIO()))
             with self.assertRaises(RuntimeError):
@@ -750,7 +750,7 @@ class PrepararBancoBordasTests(unittest.TestCase):
             for p in self._patch_etapas(ordem):
                 pilha.enter_context(p)
             pilha.enter_context(ambiente({"APP_ENV": "dev"}))
-            pilha.enter_context(patch.object(_dev_guard, "engine", engine_com_senha("pcprice_Dev")))
+            pilha.enter_context(patch.object(guarda_ambiente, "engine", engine_com_senha("pcprice_Dev")))
             pilha.enter_context(patch("database.connection.SessionLocal", return_value=sessao))
             pilha.enter_context(contextlib.redirect_stdout(io.StringIO()))
             self.assertEqual(preparar_banco.main([]), 0)
@@ -787,15 +787,15 @@ class PrepararBancoBordasTests(unittest.TestCase):
                 sql.append(str(stmt))
                 return SimpleNamespace(first=lambda: (1,) if self.existe else None)
 
-        inserir_sites_dev.aplicar(Sessao(existe=False))
-        self.assertEqual(sum("INSERT" in s for s in sql), len(inserir_sites_dev.SITES))
+        inserir_sites.aplicar(Sessao(existe=False))
+        self.assertEqual(sum("INSERT" in s for s in sql), len(inserir_sites.SITES))
         sql.clear()
-        msgs = inserir_sites_dev.aplicar(Sessao(existe=True))
+        msgs = inserir_sites.aplicar(Sessao(existe=True))
         self.assertFalse(any("INSERT" in s for s in sql))
         self.assertTrue(all(m.startswith("ja existe") for m in msgs))
 
     def test_comandos_de_historico_sao_idempotentes_e_nao_destrutivos(self):
-        for cmd in migrar_historico_precos_dev.COMANDOS:
+        for cmd in migrar_historico_precos.COMANDOS:
             plano = " ".join(cmd.split()).upper()
             with self.subTest(plano[:60]):
                 self.assertTrue("IF NOT EXISTS" in plano or plano.startswith("CREATE OR REPLACE VIEW"), plano)
@@ -894,14 +894,14 @@ class DockerignoreSemanticaTests(unittest.TestCase):
                         "docs/SCRAPERS_E_DASHBOARD.md"):
             with self.subTest(caminho):
                 self.assertTrue(excluido_pelo_docker(caminho), caminho)
-        for caminho in (".env.example", ".env.prod.example"):
+        for caminho in (".env.dev.example", ".env.prod.example"):
             with self.subTest(caminho):
                 self.assertFalse(excluido_pelo_docker(caminho), caminho)
 
     def test_codigo_de_runtime_nao_e_excluido(self):
         for caminho in ("app/scrapers/base/BaseScraper.py", "app/scrapers/site_factory.py", "api/main.py", "coletor/__main__.py",
                         "config/ambiente.py", "database/connection.py", "database/schema/baseline.sql",
-                        "tools/preparar_banco.py", "tools/executar_todas_lojas.py", "tools/_dev_guard.py", "web/index.html",
+                        "tools/preparar_banco.py", "tools/executar_todas_lojas.py", "tools/guarda_ambiente.py", "web/index.html",
                         "Requirements.lock"):
             with self.subTest(caminho):
                 self.assertTrue((RAIZ / caminho).exists(), f"{caminho} nao existe")
@@ -934,7 +934,7 @@ def tentar(nome):
         resultado["falhas"].append(f"{nome}: {type(e).__name__}: {e}")
 tentar("app.scrapers.site_factory")          # primeiro, como no runtime (ele ajusta o sys.path)
 for nome in ("api.main", "coletor.__main__", "coletor.coleta", "coletor.agendador", "preparar_banco",
-             "executar_todas_lojas", "inserir_sites_dev", "migrar_historico_precos_dev"):
+             "executar_todas_lojas", "inserir_sites", "migrar_historico_precos"):
     tentar(nome)
 import app
 for mi in pkgutil.walk_packages(app.__path__, "app."):
@@ -1011,6 +1011,7 @@ class EnvProdCoberturaTests(unittest.TestCase):
 
     # Opcionais e fora do fluxo de PROD, com motivo:
     OPCIONAIS = {
+        "ENV_FILE": "seletor do arquivo de variaveis fora do Docker (config/arquivo_env.py); no container nao e lido",
         "APP_CONTEXTO": "definida pelo Dockerfile (ENV), nao pelo usuario",
         "DATABASE_URL": "alternativa a DB_*; o guard valida o banco efetivo de qualquer forma",
         "PRODUCT_NAME": "legado/CLI do run_scraper (nao usado pelo coletor)",
@@ -1152,7 +1153,7 @@ class RegressaoExecutarTodasLojasTests(unittest.TestCase):
                  patch.dict(os.environ, {"APP_ENV": "dev", "COLETA_RELATORIO_DIR": pasta}), \
                  patch.object(etl, "executar_plano", return_value=linhas) as plano, \
                  patch.object(etl, "amostras_por_loja", return_value={}), \
-                 patch("_dev_guard.exigir_banco_dev", return_value="pcprice_Dev"), \
+                 patch("guarda_ambiente.exigir_banco_dev", return_value="pcprice_Dev"), \
                  contextlib.redirect_stdout(io.StringIO()):
                 codigo = etl.main(["--lojas", "kabum", "--categorias", "mouse", "--max-paginas", "2", "--pausa", "0"])
                 self.assertEqual(codigo, esperado)
@@ -1166,7 +1167,7 @@ class RegressaoExecutarTodasLojasTests(unittest.TestCase):
 
     def test_main_aborta_antes_de_coletar_se_o_banco_nao_for_dev(self):
         with patch.dict(os.environ, {"APP_ENV": "dev"}), \
-             patch.object(_dev_guard, "engine", engine_com_senha("pcprice_prod")), \
+             patch.object(guarda_ambiente, "engine", engine_com_senha("pcprice_prod")), \
              patch.object(etl, "executar_plano") as plano:
             with self.assertRaises(SystemExit):
                 etl.main(["--categorias", "mouse"])
@@ -1174,7 +1175,7 @@ class RegressaoExecutarTodasLojasTests(unittest.TestCase):
 
     def test_main_dry_run_e_listar_nao_gravam(self):
         with patch.dict(os.environ, {"APP_ENV": "dev"}), \
-             patch("_dev_guard.exigir_banco_dev", return_value="pcprice_Dev"), \
+             patch("guarda_ambiente.exigir_banco_dev", return_value="pcprice_Dev"), \
              patch.object(etl, "executar_plano") as plano, patch.object(Path, "write_text") as escrita, \
              contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(etl.main(["--categorias", "mouse", "--dry-run"]), 0)

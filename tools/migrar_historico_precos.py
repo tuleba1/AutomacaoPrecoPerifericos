@@ -1,7 +1,7 @@
 """Migracao idempotente (DEV) para o historico de precos.
 
 Uso:
-  .\\.venv\\Scripts\\python.exe tools\\migrar_historico_precos_dev.py
+  .\\.venv\\Scripts\\python.exe tools\\migrar_historico_precos.py
 
 - Adiciona colunas url_produto, disponivel, preco_original em pesquisa_preco.
 - Cria indice (id_site, nome_produto, data_pesquisa).
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from _dev_guard import exigir_alvo_preparacao, parser_preparacao
+from guarda_ambiente import exigir_alvo_preparacao, parser_preparacao
 
 COMANDOS = [
     "ALTER TABLE public.pesquisa_preco ADD COLUMN IF NOT EXISTS url_produto text",

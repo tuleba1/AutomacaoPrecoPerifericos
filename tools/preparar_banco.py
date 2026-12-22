@@ -2,9 +2,9 @@
 
 Etapas:
   1. database/schema/baseline.sql      tabelas base, indices e tipo enum (CREATE ... IF NOT EXISTS)
-  2. migrar_historico_precos_dev       colunas de historico e views v_preco_atual / v_historico_diario
-  3. inserir_sites_dev                 Pichau, Kabum e Terabyte
-  4. migrar_tipos_produto_categoria_dev + inserir_tipos_produto_dev   tipos de produto e categorias
+  2. migrar_historico_precos       colunas de historico e views v_preco_atual / v_historico_diario
+  3. inserir_sites                 Pichau, Kabum e Terabyte
+  4. migrar_tipos_produto_categoria + inserir_tipos_produto   tipos de produto e categorias
   5. verificacao final (views, sites, tipos canonicos ativos)
 
 Uso (da raiz do projeto):
@@ -21,11 +21,11 @@ from pathlib import Path
 
 from sqlalchemy import text
 
-import inserir_sites_dev
-import inserir_tipos_produto_dev
-import migrar_historico_precos_dev
-import migrar_tipos_produto_categoria_dev
-from _dev_guard import ROOT_DIR, exigir_alvo_preparacao, parser_preparacao
+import inserir_sites
+import inserir_tipos_produto
+import migrar_historico_precos
+import migrar_tipos_produto_categoria
+from guarda_ambiente import ROOT_DIR, exigir_alvo_preparacao, parser_preparacao
 
 BASELINE_SQL = ROOT_DIR / "database" / "schema" / "baseline.sql"
 VIEWS = ("v_preco_atual", "v_historico_diario")
@@ -63,7 +63,7 @@ def verificar(session) -> list[str]:
     mensagens.append(f"verificado: {len(TABELAS_BASE)} tabelas e {len(VIEWS)} views existem")
 
     nomes = {r[0].lower() for r in session.execute(text("SELECT nome_site FROM public.sites WHERE ativo"))}
-    esperados = {nome.lower() for nome, _ in inserir_sites_dev.SITES}
+    esperados = {nome.lower() for nome, _ in inserir_sites.SITES}
     if not esperados <= nomes:
         raise VerificacaoFalhou(f"sites ativos ausentes: {sorted(esperados - nomes)}")
     mensagens.append(f"verificado: sites ativos {sorted(esperados)}")
@@ -84,21 +84,21 @@ def preparar(session, simular: bool) -> list[str]:
     if simular:
         linhas = [f"[1] executaria {BASELINE_SQL.relative_to(ROOT_DIR)} ({len(_ler_baseline().splitlines())} linhas)"]
         linhas.append("[2] migracao de historico de precos:")
-        linhas += [f"      {' '.join(c.split())};" for c in migrar_historico_precos_dev.COMANDOS]
+        linhas += [f"      {' '.join(c.split())};" for c in migrar_historico_precos.COMANDOS]
         linhas.append("[3] sites:")
-        linhas += [f"      {l}" for l in inserir_sites_dev.descrever()]
+        linhas += [f"      {l}" for l in inserir_sites.descrever()]
         linhas.append("[4] tipos de produto: ADD COLUMN categoria_template, UPDATE categorias, desativar plurais, e inserir:")
-        linhas += [f"      {t} [{c}]" for t, c in inserir_tipos_produto_dev._pares_unicos()]
+        linhas += [f"      {t} [{c}]" for t, c in inserir_tipos_produto._pares_unicos()]
         linhas.append("[5] verificacao final: tabelas, views, sites e categorias canonicas")
         return linhas
 
     mensagens = [_aplicar_baseline(session)]
-    total, dias = migrar_historico_precos_dev.aplicar(session)
+    total, dias = migrar_historico_precos.aplicar(session)
     mensagens.append(f"historico/views: v_preco_atual={total} linhas, v_historico_diario={dias} linhas")
-    mensagens += inserir_sites_dev.aplicar(session)
-    r = migrar_tipos_produto_categoria_dev.aplicar(session)
+    mensagens += inserir_sites.aplicar(session)
+    r = migrar_tipos_produto_categoria.aplicar(session)
     mensagens.append(f"categorias: {r['atualizados']} atualizadas, {r['desativados']} desativadas")
-    antes, depois = inserir_tipos_produto_dev.aplicar(session)
+    antes, depois = inserir_tipos_produto.aplicar(session)
     mensagens.append(f"tipos_produto: ativos {antes} -> {depois}")
     mensagens += verificar(session)
     return mensagens

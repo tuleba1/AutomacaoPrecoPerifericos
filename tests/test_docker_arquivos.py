@@ -19,7 +19,7 @@ def sem_comentarios(texto: str) -> str:
 
 class ArquivosExistemTests(unittest.TestCase):
     def test_existem(self):
-        for nome in ("Dockerfile", "docker-compose.yml", ".dockerignore", ".env.prod.example", ".env.example",
+        for nome in ("Dockerfile", "docker-compose.yml", ".dockerignore", ".env.prod.example", ".env.dev.example",
                      "Requirements.lock", "database/schema/baseline.sql", "coletor/__main__.py"):
             self.assertTrue((RAIZ / nome).is_file(), nome)
 
@@ -29,7 +29,7 @@ class DockerignoreTests(unittest.TestCase):
         linhas = {l.strip() for l in ler(".dockerignore").splitlines() if l.strip() and not l.startswith("#")}
         for item in (".env", ".env.*", ".venv", ".cache_cookies", "tests/evidencias", "Pagina*.html", "_patch.diff", "app.conf", ".git"):
             self.assertIn(item, linhas)
-        self.assertIn("!.env.example", linhas)
+        self.assertIn("!.env.dev.example", linhas)
         self.assertIn("!.env.prod.example", linhas)
 
 
@@ -150,7 +150,7 @@ class EnvProdExemploTests(unittest.TestCase):
         carregar_agenda({k: v[k] for k in ("COLETA_DIAS", "COLETA_HORARIOS", "COLETA_TZ", "COLETA_TOLERANCIA_MIN")})
 
     def test_env_example_dev(self):
-        self.assertRegex(ler(".env.example"), r"(?m)^APP_ENV=dev$")
+        self.assertRegex(ler(".env.dev.example"), r"(?m)^APP_ENV=dev$")
 
     def test_gitignore_protege_env_prod(self):
         gi = ler(".gitignore")

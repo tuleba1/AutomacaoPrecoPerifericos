@@ -1,5 +1,6 @@
 # PROD: coletor agendado + API/dashboard. O PostgreSQL de PROD fica FORA deste compose
 # (configure DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD em .env.prod).
+# DEV usa .env.dev; este compose so le .env.prod.
 #
 #   cp .env.prod.example .env.prod      # preencha e NAO commite
 #   docker compose build

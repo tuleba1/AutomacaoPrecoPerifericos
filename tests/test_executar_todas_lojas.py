@@ -258,7 +258,7 @@ class MainTests(unittest.TestCase):
         with patch.object(SiteFactory, "criar_template_categoria") as fab, \
              patch.object(etl, "executar_plano") as plano, \
              patch.object(etl, "descobrir_categorias") as desc, \
-             patch("_dev_guard.exigir_banco_dev") as guard:
+             patch("guarda_ambiente.exigir_banco_dev") as guard:
             codigo, texto = self._rodar(["--listar"])
         self.assertEqual(codigo, 0)
         for m in (fab, plano, desc, guard):
@@ -282,7 +282,7 @@ class MainTests(unittest.TestCase):
              patch.object(etl, "descobrir_categorias", return_value=["mouse", "acessorios", "ssd"]), \
              patch.object(etl, "amostras_por_loja") as amostras, \
              patch.object(Path, "write_text") as escrita, \
-             patch("_dev_guard.exigir_banco_dev", return_value="pcprice_Dev"):
+             patch("guarda_ambiente.exigir_banco_dev", return_value="pcprice_Dev"):
             codigo, texto = self._rodar(["--dry-run"])
         self.assertEqual(codigo, 0)
         for m in (fab, plano, amostras, escrita):
@@ -292,7 +292,7 @@ class MainTests(unittest.TestCase):
         self.assertRegex(texto, r"pulado\s+terabyte\s+acessorios")
 
     def test_dry_run_sem_categorias_retorna_1(self):
-        with patch.object(etl, "descobrir_categorias", return_value=[]), patch("_dev_guard.exigir_banco_dev", return_value="x"):
+        with patch.object(etl, "descobrir_categorias", return_value=[]), patch("guarda_ambiente.exigir_banco_dev", return_value="x"):
             codigo, _ = self._rodar(["--dry-run"])
         self.assertEqual(codigo, 1)
 
@@ -301,7 +301,7 @@ class MainTests(unittest.TestCase):
         with patch.object(etl, "executar_plano", return_value=linhas), \
              patch.object(etl, "amostras_por_loja", return_value={}), \
              patch.object(Path, "write_text"), patch.object(Path, "mkdir"), \
-             patch("_dev_guard.exigir_banco_dev", return_value="pcprice_Dev"):
+             patch("guarda_ambiente.exigir_banco_dev", return_value="pcprice_Dev"):
             codigo, _ = self._rodar(["--categorias", "mouse", "ssd", "--lojas", "kabum", "--pausa", "0"])
         self.assertEqual(codigo, 0)
 
@@ -310,12 +310,12 @@ class MainTests(unittest.TestCase):
         with patch.object(etl, "executar_plano", return_value=linhas), \
              patch.object(etl, "amostras_por_loja", return_value={}), \
              patch.object(Path, "write_text"), patch.object(Path, "mkdir"), \
-             patch("_dev_guard.exigir_banco_dev", return_value="pcprice_Dev"):
+             patch("guarda_ambiente.exigir_banco_dev", return_value="pcprice_Dev"):
             codigo, _ = self._rodar(["--categorias", "mouse", "--lojas", "kabum"])
         self.assertEqual(codigo, 1)
 
     def test_main_aborta_fora_do_banco_dev(self):
-        with patch("_dev_guard.exigir_banco_dev", side_effect=SystemExit("ABORTADO")), patch.object(etl, "executar_plano") as plano:
+        with patch("guarda_ambiente.exigir_banco_dev", side_effect=SystemExit("ABORTADO")), patch.object(etl, "executar_plano") as plano:
             with self.assertRaises(SystemExit):
                 etl.main(["--categorias", "mouse"])
         plano.assert_not_called()
@@ -327,7 +327,7 @@ class MainTests(unittest.TestCase):
         try:
             with patch.object(etl, "executar_plano", return_value=[]), patch.object(etl, "amostras_por_loja", return_value={}), \
                  patch.object(Path, "write_text"), patch.object(Path, "mkdir"), \
-                 patch("_dev_guard.exigir_banco_dev", return_value="x"):
+                 patch("guarda_ambiente.exigir_banco_dev", return_value="x"):
                 self._rodar(["--categorias", "mouse", "--lojas", "kabum", "--max-paginas", "2"])
             self.assertEqual(os.environ["KABUM_MAX_PAGINAS"], "2")
         finally:

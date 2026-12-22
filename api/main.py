@@ -15,15 +15,18 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from api.routers import historico, painel, produtos
 from config.ambiente import AmbienteInvalido, ambiente_atual, descrever_alvo, validar_alvo
-from database.connection import engine
+from config.arquivo_env import carregar_ambiente
 
-load_dotenv()
+# Antes de importar api.routers: modulos como api/services/consultas.py leem variaveis
+# (ex.: PRECO_VALIDADE_DIAS) no import, e elas vem do .env.dev/.env.prod.
+carregar_ambiente()
+
+from api.routers import historico, painel, produtos  # noqa: E402
+from database.connection import engine  # noqa: E402
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 TITULO = "Preços de Periféricos e Hardware"

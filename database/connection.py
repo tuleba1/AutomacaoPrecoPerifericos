@@ -1,11 +1,14 @@
 import configparser
 import os
 
-from dotenv import load_dotenv
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-load_dotenv()
+from config.ambiente import ambiente_atual, validar_alvo
+from config.arquivo_env import carregar_ambiente
+
+carregar_ambiente()
 
 
 def _ler_config_arquivo() -> dict[str, str]:
@@ -39,7 +42,21 @@ def _obter_database_url() -> str:
     return f"postgresql+psycopg2://{user}:{password}@{host}:{port}/{name}"
 
 
+def validar_alvo_prod(database_url: str, env=os.environ) -> None:
+    """Em APP_ENV=prod, exige que banco/host da URL batam com PROD_DB_NAME/PROD_DB_HOST.
+
+    Fecha o caminho de quem importa database.connection sem passar pelas guardas (visualizadores, main.py).
+    Nao exige Docker e so expoe nome/host do banco nas mensagens (nunca a senha). Em DEV nao faz nada.
+    Levanta AmbienteInvalido.
+    """
+    if ambiente_atual(env) != "prod":
+        return
+    alvo = make_url(database_url)
+    validar_alvo("prod", alvo.database, alvo.host, env)
+
+
 DATABASE_URL = _obter_database_url()
+validar_alvo_prod(DATABASE_URL)
 engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

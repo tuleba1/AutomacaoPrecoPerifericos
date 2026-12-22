@@ -13,14 +13,14 @@ from unittest.mock import MagicMock, patch
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "tools"))
 
-import _dev_guard  # noqa: E402
-import inserir_sites_dev  # noqa: E402
-import inserir_tipos_produto_dev  # noqa: E402
-import migrar_historico_precos_dev  # noqa: E402
-import migrar_tipos_produto_categoria_dev  # noqa: E402
+import guarda_ambiente  # noqa: E402
+import inserir_sites  # noqa: E402
+import inserir_tipos_produto  # noqa: E402
+import migrar_historico_precos  # noqa: E402
+import migrar_tipos_produto_categoria  # noqa: E402
 import preparar_banco  # noqa: E402
 
-SCRIPTS = (preparar_banco, inserir_sites_dev, inserir_tipos_produto_dev, migrar_historico_precos_dev, migrar_tipos_produto_categoria_dev)
+SCRIPTS = (preparar_banco, inserir_sites, inserir_tipos_produto, migrar_historico_precos, migrar_tipos_produto_categoria)
 PROD_ENV = {"APP_ENV": "prod", "APP_CONTEXTO": "docker", "PROD_DB_NAME": "pcprice_prod"}
 
 
@@ -40,7 +40,7 @@ class SimularTests(unittest.TestCase):
         for modulo in SCRIPTS:
             with self.subTest(modulo.__name__), \
                  patch.dict(os.environ, {"APP_ENV": "dev"}), \
-                 patch.object(_dev_guard, "engine", engine_de("pcprice_Dev")), \
+                 patch.object(guarda_ambiente, "engine", engine_de("pcprice_Dev")), \
                  patch("database.connection.SessionLocal") as sessao:
                 codigo, saida = rodar(modulo, ["--simular"])
             self.assertEqual(codigo, 0)
@@ -54,7 +54,7 @@ class SimularTests(unittest.TestCase):
             self.assertIn(parte, texto)
 
     def test_simular_em_prod_nao_exige_confirmacao_e_nao_escreve(self):
-        with patch.dict(os.environ, PROD_ENV), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")), \
+        with patch.dict(os.environ, PROD_ENV), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")), \
              patch("database.connection.SessionLocal") as sessao:
             codigo, saida = rodar(preparar_banco, ["--simular"])
         self.assertEqual(codigo, 0)
@@ -66,7 +66,7 @@ class ConfirmacaoTests(unittest.TestCase):
     def test_prod_sem_confirmacao_aborta_antes_de_abrir_sessao(self):
         for modulo in SCRIPTS:
             with self.subTest(modulo.__name__), patch.dict(os.environ, PROD_ENV), \
-                 patch.object(_dev_guard, "engine", engine_de("pcprice_prod")), \
+                 patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")), \
                  patch("database.connection.SessionLocal") as sessao, \
                  contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaises(SystemExit):
@@ -78,7 +78,7 @@ class ConfirmacaoTests(unittest.TestCase):
     def test_prod_com_confirmacao_aplica_e_comita(self):
         sessao = MagicMock()
         sessao.__enter__.return_value = sessao
-        with patch.dict(os.environ, PROD_ENV), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")), \
+        with patch.dict(os.environ, PROD_ENV), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")), \
              patch("database.connection.SessionLocal", return_value=sessao), \
              patch.object(preparar_banco, "preparar", return_value=["ok"]) as prep:
             codigo, saida = rodar(preparar_banco, ["--confirmar-banco", "pcprice_prod"])
@@ -89,7 +89,7 @@ class ConfirmacaoTests(unittest.TestCase):
     def test_falha_na_preparacao_faz_rollback_sem_commit(self):
         sessao = MagicMock()
         sessao.__enter__.return_value = sessao
-        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(_dev_guard, "engine", engine_de("pcprice_Dev")), \
+        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(guarda_ambiente, "engine", engine_de("pcprice_Dev")), \
              patch("database.connection.SessionLocal", return_value=sessao), \
              patch.object(preparar_banco, "preparar", side_effect=RuntimeError("x")):
             with self.assertRaises(RuntimeError), contextlib.redirect_stdout(io.StringIO()):
@@ -98,7 +98,7 @@ class ConfirmacaoTests(unittest.TestCase):
         sessao.commit.assert_not_called()
 
     def test_dev_scripts_recusam_banco_errado(self):
-        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")):
+        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")):
             for modulo in SCRIPTS:
                 with self.subTest(modulo.__name__), self.assertRaises(SystemExit):
                     modulo.main(["--simular"])
@@ -109,10 +109,10 @@ class PrepararTests(unittest.TestCase):
         ordem = []
         sessao = MagicMock()
         with patch.object(preparar_banco, "_aplicar_baseline", side_effect=lambda s: ordem.append("baseline") or "b"), \
-             patch.object(migrar_historico_precos_dev, "aplicar", side_effect=lambda s: ordem.append("historico") or (1, 2)), \
-             patch.object(inserir_sites_dev, "aplicar", side_effect=lambda s: ordem.append("sites") or []), \
-             patch.object(migrar_tipos_produto_categoria_dev, "aplicar", side_effect=lambda s: ordem.append("migrar_tipos") or {"atualizados": 0, "desativados": 0}), \
-             patch.object(inserir_tipos_produto_dev, "aplicar", side_effect=lambda s: ordem.append("tipos") or (0, 1)), \
+             patch.object(migrar_historico_precos, "aplicar", side_effect=lambda s: ordem.append("historico") or (1, 2)), \
+             patch.object(inserir_sites, "aplicar", side_effect=lambda s: ordem.append("sites") or []), \
+             patch.object(migrar_tipos_produto_categoria, "aplicar", side_effect=lambda s: ordem.append("migrar_tipos") or {"atualizados": 0, "desativados": 0}), \
+             patch.object(inserir_tipos_produto, "aplicar", side_effect=lambda s: ordem.append("tipos") or (0, 1)), \
              patch.object(preparar_banco, "verificar", side_effect=lambda s: ordem.append("verificar") or []):
             preparar_banco.preparar(sessao, simular=False)
         self.assertEqual(ordem, ["baseline", "historico", "sites", "migrar_tipos", "tipos", "verificar"])

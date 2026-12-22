@@ -25,7 +25,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from _dev_guard import ROOT_DIR
+from guarda_ambiente import ROOT_DIR
 
 from sqlalchemy import text  # noqa: E402
 
@@ -403,7 +403,7 @@ def main(argv=None) -> int:
         print(matriz_suporte(tuple(args.lojas), args.categorias))
         return 0
 
-    from _dev_guard import exigir_alvo_coleta
+    from guarda_ambiente import exigir_alvo_coleta
 
     banco = exigir_alvo_coleta(permitir_fora_docker=args.permitir_fora_docker or args.dry_run)
 

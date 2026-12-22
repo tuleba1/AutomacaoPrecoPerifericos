@@ -4,8 +4,8 @@
 -- (pg_dump nao estava disponivel) e revisado: sem OWNER, sem privilegios, sem dados.
 -- Idempotente: pode ser aplicado varias vezes (CREATE ... IF NOT EXISTS).
 -- Complementos aplicados depois por tools/preparar_banco.py:
---   * views v_preco_atual / v_historico_diario (tools/migrar_historico_precos_dev.py)
---   * sites e tipos de produto (tools/inserir_sites_dev.py, inserir_tipos_produto_dev.py)
+--   * views v_preco_atual / v_historico_diario (tools/migrar_historico_precos.py)
+--   * sites e tipos de produto (tools/inserir_sites.py, inserir_tipos_produto.py)
 --
 -- Nao usar o caractere de dois-pontos duplo nem o simbolo de percentual neste arquivo:
 -- ele e executado diretamente pelo driver (exec_driver_sql).

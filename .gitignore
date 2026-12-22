@@ -1,7 +1,7 @@
-# Ambiente e secrets (os modelos .env.example e .env.prod.example sao versionados)
+# Ambiente e secrets (os modelos .env.dev.example e .env.prod.example sao versionados)
 .env
 .env.*
-!.env.example
+!.env.dev.example
 !.env.prod.example
 .env.prod
 venv/

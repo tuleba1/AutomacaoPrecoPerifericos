@@ -1,7 +1,7 @@
 """Garante Pichau, Kabum e Terabyte em public.sites (idempotente).
 
 Uso:
-  .\\.venv\\Scripts\\python.exe tools\\inserir_sites_dev.py [--simular]
+  .\\.venv\\Scripts\\python.exe tools\\inserir_sites.py [--simular]
   (PROD: APP_ENV=prod ... --confirmar-banco NOME; veja docs/SCRAPERS_E_DASHBOARD.md)
 """
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from _dev_guard import exigir_alvo_preparacao, parser_preparacao
+from guarda_ambiente import exigir_alvo_preparacao, parser_preparacao
 
 SITES = [
     ("Pichau", "https://www.pichau.com.br"),

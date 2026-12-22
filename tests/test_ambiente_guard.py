@@ -1,4 +1,4 @@
-"""config/ambiente.py e tools/_dev_guard.py: separacao DEV/PROD (sem banco)."""
+"""config/ambiente.py e tools/guarda_ambiente.py: separacao DEV/PROD (sem banco)."""
 
 import os
 import sys
@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-import _dev_guard  # noqa: E402
+import guarda_ambiente  # noqa: E402
 from config.ambiente import AmbienteInvalido, ambiente_atual, descrever_alvo, validar_alvo  # noqa: E402
 
 
@@ -62,69 +62,69 @@ class AmbienteTests(unittest.TestCase):
 
 class GuardColetaTests(unittest.TestCase):
     def test_dev_usa_exigir_banco_dev(self):
-        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(_dev_guard, "engine", engine_de("pcprice_Dev")):
-            self.assertEqual(_dev_guard.exigir_alvo_coleta(), "pcprice_Dev")
+        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(guarda_ambiente, "engine", engine_de("pcprice_Dev")):
+            self.assertEqual(guarda_ambiente.exigir_alvo_coleta(), "pcprice_Dev")
 
     def test_dev_chama_o_guard_patchavel(self):
-        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch("_dev_guard.exigir_banco_dev", return_value="x") as g:
-            self.assertEqual(_dev_guard.exigir_alvo_coleta(), "x")
+        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch("guarda_ambiente.exigir_banco_dev", return_value="x") as g:
+            self.assertEqual(guarda_ambiente.exigir_alvo_coleta(), "x")
         g.assert_called_once()
 
     def test_dev_aborta_em_banco_de_prod(self):
-        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")):
+        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")):
             with self.assertRaises(SystemExit) as cm:
-                _dev_guard.exigir_alvo_coleta()
+                guarda_ambiente.exigir_alvo_coleta()
         self.assertIn("ABORTADO", str(cm.exception))
 
     def test_prod_ok_e_aborta(self):
-        with patch.dict(os.environ, PROD_ENV), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")):
-            self.assertEqual(_dev_guard.exigir_alvo_coleta(), "pcprice_prod")
-        with patch.dict(os.environ, PROD_ENV), patch.object(_dev_guard, "engine", engine_de("pcprice_Dev")):
+        with patch.dict(os.environ, PROD_ENV), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")):
+            self.assertEqual(guarda_ambiente.exigir_alvo_coleta(), "pcprice_prod")
+        with patch.dict(os.environ, PROD_ENV), patch.object(guarda_ambiente, "engine", engine_de("pcprice_Dev")):
             with self.assertRaises(SystemExit):
-                _dev_guard.exigir_alvo_coleta()
+                guarda_ambiente.exigir_alvo_coleta()
 
     def test_prod_nao_chama_exigir_banco_dev(self):
-        with patch.dict(os.environ, PROD_ENV), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")), \
-             patch("_dev_guard.exigir_banco_dev") as g:
-            _dev_guard.exigir_alvo_coleta()
+        with patch.dict(os.environ, PROD_ENV), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")), \
+             patch("guarda_ambiente.exigir_banco_dev") as g:
+            guarda_ambiente.exigir_alvo_coleta()
         g.assert_not_called()
 
     def test_app_env_invalido_aborta(self):
         with patch.dict(os.environ, {"APP_ENV": "xyz"}):
             with self.assertRaises(SystemExit):
-                _dev_guard.exigir_alvo_coleta()
+                guarda_ambiente.exigir_alvo_coleta()
 
 
 class GuardPreparacaoTests(unittest.TestCase):
     def test_dev_nao_exige_confirmacao(self):
-        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(_dev_guard, "engine", engine_de("pcprice_Dev")):
-            self.assertEqual(_dev_guard.exigir_alvo_preparacao(None), ("pcprice_Dev", False))
+        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(guarda_ambiente, "engine", engine_de("pcprice_Dev")):
+            self.assertEqual(guarda_ambiente.exigir_alvo_preparacao(None), ("pcprice_Dev", False))
 
     def test_dev_recusa_outro_banco_mesmo_com_confirmacao(self):
-        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")):
+        with patch.dict(os.environ, {"APP_ENV": "dev"}), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")):
             with self.assertRaises(SystemExit):
-                _dev_guard.exigir_alvo_preparacao("pcprice_prod")
+                guarda_ambiente.exigir_alvo_preparacao("pcprice_prod")
 
     def test_prod_exige_confirmacao_exata(self):
-        with patch.dict(os.environ, PROD_ENV), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")):
+        with patch.dict(os.environ, PROD_ENV), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")):
             for ruim in (None, "", "PCPRICE_PROD", "pcprice_prod ", "outro"):
                 with self.subTest(ruim), self.assertRaises(SystemExit) as cm:
-                    _dev_guard.exigir_alvo_preparacao(ruim)
+                    guarda_ambiente.exigir_alvo_preparacao(ruim)
                 self.assertIn("--confirmar-banco", str(cm.exception))
-            self.assertEqual(_dev_guard.exigir_alvo_preparacao("pcprice_prod"), ("pcprice_prod", True))
+            self.assertEqual(guarda_ambiente.exigir_alvo_preparacao("pcprice_prod"), ("pcprice_prod", True))
 
     def test_prod_simular_dispensa_confirmacao(self):
-        with patch.dict(os.environ, PROD_ENV), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")):
-            self.assertEqual(_dev_guard.exigir_alvo_preparacao(None, simular=True), ("pcprice_prod", True))
+        with patch.dict(os.environ, PROD_ENV), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")):
+            self.assertEqual(guarda_ambiente.exigir_alvo_preparacao(None, simular=True), ("pcprice_prod", True))
 
     def test_prod_recusa_banco_dev_e_pin_ausente(self):
-        with patch.dict(os.environ, PROD_ENV), patch.object(_dev_guard, "engine", engine_de("pcprice_Dev")):
+        with patch.dict(os.environ, PROD_ENV), patch.object(guarda_ambiente, "engine", engine_de("pcprice_Dev")):
             with self.assertRaises(SystemExit):
-                _dev_guard.exigir_alvo_preparacao("pcprice_Dev")
-        with patch.dict(os.environ, {"APP_ENV": "prod"}, clear=False), patch.object(_dev_guard, "engine", engine_de("pcprice_prod")):
+                guarda_ambiente.exigir_alvo_preparacao("pcprice_Dev")
+        with patch.dict(os.environ, {"APP_ENV": "prod"}, clear=False), patch.object(guarda_ambiente, "engine", engine_de("pcprice_prod")):
             os.environ.pop("PROD_DB_NAME", None)
             with self.assertRaises(SystemExit):
-                _dev_guard.exigir_alvo_preparacao("pcprice_prod")
+                guarda_ambiente.exigir_alvo_preparacao("pcprice_prod")
 
 
 if __name__ == "__main__":

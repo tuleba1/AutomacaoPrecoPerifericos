@@ -16,12 +16,12 @@ from zoneinfo import ZoneInfo
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "tools"))
 
-import _dev_guard  # noqa: E402
+import guarda_ambiente  # noqa: E402
 import executar_todas_lojas as etl  # noqa: E402
-import inserir_sites_dev  # noqa: E402
-import inserir_tipos_produto_dev  # noqa: E402
-import migrar_historico_precos_dev  # noqa: E402
-import migrar_tipos_produto_categoria_dev  # noqa: E402
+import inserir_sites  # noqa: E402
+import inserir_tipos_produto  # noqa: E402
+import migrar_historico_precos  # noqa: E402
+import migrar_tipos_produto_categoria  # noqa: E402
 import preparar_banco  # noqa: E402
 from api import main as api_main  # noqa: E402
 from config.ambiente import AmbienteInvalido, validar_alvo  # noqa: E402
@@ -37,8 +37,8 @@ except Exception:  # httpx ausente
 
 SP = ZoneInfo("America/Sao_Paulo")
 SENHA = "S3nh@Secreta"
-SCRIPTS = (preparar_banco, inserir_sites_dev, inserir_tipos_produto_dev,
-           migrar_historico_precos_dev, migrar_tipos_produto_categoria_dev)
+SCRIPTS = (preparar_banco, inserir_sites, inserir_tipos_produto,
+           migrar_historico_precos, migrar_tipos_produto_categoria)
 PROD = {"APP_ENV": "prod", "PROD_DB_NAME": "pcprice_prod", "PROD_DB_HOST": "db.interno"}
 PROD_DOCKER = {**PROD, "APP_CONTEXTO": "docker"}
 
@@ -179,8 +179,8 @@ class AgoraAdquirirFalhaTests(unittest.TestCase):
 # ------------------------------------------------------------------ 4. trava docker em coleta/preparacao
 class TravaDockerTests(unittest.TestCase):
     def _coleta(self, env, **kw):
-        with ambiente(env), patch.object(_dev_guard, "engine", motor("pcprice_prod")):
-            return _dev_guard.exigir_alvo_coleta(**kw)
+        with ambiente(env), patch.object(guarda_ambiente, "engine", motor("pcprice_prod")):
+            return guarda_ambiente.exigir_alvo_coleta(**kw)
 
     def test_coleta_prod_fora_do_docker_aborta(self):
         with self.assertRaises(SystemExit) as cm:
@@ -193,13 +193,13 @@ class TravaDockerTests(unittest.TestCase):
         self.assertEqual(self._coleta(PROD, permitir_fora_docker=True), "pcprice_prod")
 
     def test_coleta_dev_nao_exige_docker(self):
-        with ambiente({"APP_ENV": "dev"}), patch.object(_dev_guard, "engine", motor("pcprice_Dev")):
-            self.assertEqual(_dev_guard.exigir_alvo_coleta(), "pcprice_Dev")
+        with ambiente({"APP_ENV": "dev"}), patch.object(guarda_ambiente, "engine", motor("pcprice_Dev")):
+            self.assertEqual(guarda_ambiente.exigir_alvo_coleta(), "pcprice_Dev")
 
     def preparar(self, env, *args, **kw):
-        with ambiente(env), patch.object(_dev_guard, "engine", motor("pcprice_prod")), \
+        with ambiente(env), patch.object(guarda_ambiente, "engine", motor("pcprice_prod")), \
              contextlib.redirect_stdout(io.StringIO()):
-            return _dev_guard.exigir_alvo_preparacao(*args, **kw)
+            return guarda_ambiente.exigir_alvo_preparacao(*args, **kw)
 
     def test_preparacao_prod_fora_do_docker_aborta_mesmo_confirmando(self):
         with self.assertRaises(SystemExit) as cm:
@@ -216,19 +216,19 @@ class TravaDockerTests(unittest.TestCase):
     def test_escape_nao_dispensa_confirmacao_nem_alvo(self):
         with self.assertRaises(SystemExit):
             self.preparar(PROD, None, permitir_fora_docker=True)
-        with ambiente(PROD), patch.object(_dev_guard, "engine", motor("pcprice_Dev")), self.assertRaises(SystemExit):
-            _dev_guard.exigir_alvo_coleta(permitir_fora_docker=True)
+        with ambiente(PROD), patch.object(guarda_ambiente, "engine", motor("pcprice_Dev")), self.assertRaises(SystemExit):
+            guarda_ambiente.exigir_alvo_coleta(permitir_fora_docker=True)
 
     def test_scripts_de_preparacao_repassam_o_escape(self):
         for modulo in SCRIPTS:
             with self.subTest(modulo.__name__):
-                with ambiente(PROD), patch.object(_dev_guard, "engine", motor("pcprice_prod")), \
+                with ambiente(PROD), patch.object(guarda_ambiente, "engine", motor("pcprice_prod")), \
                      patch("database.connection.SessionLocal") as sessao, \
                      contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as cm:
                     modulo.main(["--confirmar-banco", "pcprice_prod"])
                 self.assertIn("--permitir-fora-docker", str(cm.exception))
                 sessao.assert_not_called()
-                with ambiente(PROD), patch.object(_dev_guard, "engine", motor("pcprice_prod")), \
+                with ambiente(PROD), patch.object(guarda_ambiente, "engine", motor("pcprice_prod")), \
                      patch("database.connection.SessionLocal") as sessao, \
                      contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(modulo.main(["--simular"]), 0)  # simular fora do docker
@@ -238,7 +238,7 @@ class TravaDockerTests(unittest.TestCase):
         args = etl._argumentos(["--permitir-fora-docker", "--pausa", "0"])
         self.assertTrue(args.permitir_fora_docker)
         for argv, esperado in (([], False), (["--permitir-fora-docker"], True), (["--dry-run"], True)):
-            with self.subTest(argv), patch("_dev_guard.exigir_alvo_coleta", return_value="x") as guarda, \
+            with self.subTest(argv), patch("guarda_ambiente.exigir_alvo_coleta", return_value="x") as guarda, \
                  patch.object(etl, "descobrir_categorias", return_value=["mouse"]), \
                  patch.object(etl, "executar_coleta", return_value=([], 0)), \
                  contextlib.redirect_stdout(io.StringIO()):
@@ -340,7 +340,7 @@ class EncerrarEntreLojasTests(unittest.TestCase):
         sinal = lambda: False  # noqa: E731
         with patch.object(cli, "carregar_coleta", return_value=modulo), \
              patch("coletor.coleta.carregar_coleta", return_value=modulo), \
-             patch("_dev_guard.exigir_alvo_coleta", return_value="b"), \
+             patch("guarda_ambiente.exigir_alvo_coleta", return_value="b"), \
              patch.object(cli, "LockAdvisoryPostgres"), patch.object(cli, "engine_dedicado"):
             coleta, _, _ = cli._preparar_coleta({}, None, sinal)
             coleta()
@@ -503,7 +503,7 @@ class AjustesFinaisTests(unittest.TestCase):
             self.assertEqual(any("concluida com sucesso" in l for l in logs.output), not ligado)
 
     def _main(self, env, argv, banco="pcprice_prod"):
-        with ambiente(env), patch.object(_dev_guard, "engine", motor(banco)), \
+        with ambiente(env), patch.object(guarda_ambiente, "engine", motor(banco)), \
              patch.object(etl, "descobrir_categorias", return_value=["mouse"]), \
              patch.object(etl, "executar_coleta", return_value=([], 0)) as coleta, \
              contextlib.redirect_stdout(io.StringIO()):
