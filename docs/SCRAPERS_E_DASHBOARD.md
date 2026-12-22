@@ -32,7 +32,7 @@ A árvore oficial é `app/scrapers/`, a que `main.py`, `tools/` e os testes usam
 
 ### 2.1 Banco de dados (DEV: `pcprice_Dev`)
 
-Script `tools/migrar_historico_precos_dev.py`. Ele é idempotente: pode rodar mais de uma vez sem efeito extra.
+Script `tools/migrar_historico_precos.py`. Ele é idempotente: pode rodar mais de uma vez sem efeito extra.
 
 - Novas colunas em `public.pesquisa_preco`:
   - `url_produto` (text): link do produto na loja.
@@ -42,7 +42,7 @@ Script `tools/migrar_historico_precos_dev.py`. Ele é idempotente: pode rodar ma
 - View `v_preco_atual`: o último preço de cada produto em cada loja.
 - View `v_historico_diario`: o menor preço do dia de cada produto em cada loja. É a base da linha do tempo.
 
-O script `tools/inserir_sites_dev.py` garante que Pichau, Kabum e Terabyte existam em `public.sites`. A Terabyte foi inserida.
+O script `tools/inserir_sites.py` garante que Pichau, Kabum e Terabyte existam em `public.sites`. A Terabyte foi inserida.
 
 `pesquisa_preco` só recebe linhas novas: cada coleta insere um registro novo e nenhum antigo é sobrescrito. A linha do tempo vem daí.
 
@@ -206,7 +206,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-Crie um `.env` a partir do `.env.example` com os dados do banco DEV:
+Crie o `.env.dev` a partir do `.env.dev.example` (ignorado pelo git) com os dados do banco DEV:
 
 ```
 DB_HOST=localhost
@@ -226,9 +226,9 @@ Para testar a conexão:
 ### 4.2 Preparar o banco DEV (uma vez, ou após um banco novo)
 
 ```powershell
-.\.venv\Scripts\python.exe tools\migrar_historico_precos_dev.py
-.\.venv\Scripts\python.exe tools\inserir_sites_dev.py
-.\.venv\Scripts\python.exe tools\inserir_tipos_produto_dev.py
+.\.venv\Scripts\python.exe tools\migrar_historico_precos.py
+.\.venv\Scripts\python.exe tools\inserir_sites.py
+.\.venv\Scripts\python.exe tools\inserir_tipos_produto.py
 ```
 
 Os três scripts abortam se o banco configurado não for `pcprice_Dev`. Todos aceitam `--simular` (mostra o que seria feito, sem abrir sessão de escrita). Para criar tudo de uma vez num banco vazio (tabelas base, views, sites e tipos), use `tools\preparar_banco.py` (seção 10.4).
@@ -481,6 +481,7 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
 | `<LOJA>_URL`, `<LOJA>_USER_AGENT` | — | Sobrescreve a URL e o user-agent de uma loja |
 | `PRECO_VALIDADE_DIAS` | 7 | Janela de "preço atual" na API |
 | `RUN_DB_INTEGRATION` | — | `1` ativa os testes de integração |
+| `ENV_FILE` | — | Caminho (relativo à raiz ou absoluto) do arquivo de variáveis; substitui `.env.dev`/`.env.prod`. Arquivo inexistente é erro (seção 10.2) |
 | `APP_ENV` | `dev` | `dev` só opera no banco `pcprice_Dev`; `prod` exige `PROD_DB_NAME` (seção 10.2) |
 | `APP_CONTEXTO` | — | `docker` (definido pelo Dockerfile); o agendador recusa `APP_ENV=prod` sem ele |
 | `PROD_DB_NAME`, `PROD_DB_HOST` | — | Trava de PROD: nome exato do banco (obrigatório) e host esperado (opcional) |
@@ -515,10 +516,10 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
 |---|---|
 | Média | Adicionar `.cache_cookies/` ao `.gitignore`, porque guarda cookies de sessão das lojas. Avaliar o mesmo para `tests/evidencias/`, `Pagina inicial.html`, `Pagina mouse.html` e `_patch.diff` |
 | Média | `parse_preco_brl`: um texto com ponto final, como "R$ 99,90.", vira 9990,00. Remover a pontuação final antes de converter |
-| Média | A proteção do banco DEV (`tools/_dev_guard.py`) só compara o nome do banco e só existe nos scripts de `tools/`. A coleta por `main.py` ou `run_scraper` grava no banco que estiver no `.env` |
+| Média | A proteção do banco DEV (`tools/guarda_ambiente.py`) só compara o nome do banco e só existe nos scripts de `tools/`. A coleta por `main.py` ou `run_scraper` grava no banco que estiver no `.env.dev` |
 | Média | A API lê a view `v_preco_atual` inteira a cada requisição. Aplicar cache ou filtrar por data no SQL antes de o histórico crescer |
 | Média | `run_scraper.py` importa `scrapers.base.execucao`, o que depende do mapeamento do `sys.path`. Trocar por `app.scrapers...` e resolver a árvore legada `scrapers/` |
-| Média | A coleta exige que `migrar_historico_precos_dev.py` tenha rodado; sem isso, o INSERT falha |
+| Média | A coleta exige que `migrar_historico_precos.py` tenha rodado; sem isso, o INSERT falha |
 | Baixa | Cache de cookies corrompido derruba o scraper. Fixar a versão do `httpx` no `Requirements.txt` |
 
 ---
@@ -539,9 +540,27 @@ O `docker-compose.yml` sobe dois serviços: **`coletor`** (agendador que coleta 
 - `APP_ENV=dev` (padrão): scripts e coleta só operam em `pcprice_Dev` (comportamento de sempre).
 - `APP_ENV=prod`: recusa o banco `pcprice_Dev`, exige `PROD_DB_NAME` igual (sem diferenciar maiúsculas) ao banco da conexão e, se `PROD_DB_HOST` existir, igual ao host. Qualquer divergência aborta com `ABORTADO: ...`.
 - `PROD_DB_HOST` não definido gera um aviso no log (o host não é conferido); o valor `CHANGE_ME` (também em `PROD_DB_NAME`) é recusado com erro claro.
-- **Regra do container:** com `APP_ENV=prod`, o agendador, `executar_todas_lojas.py` e todos os scripts de preparação (`preparar_banco.py` e os 4 de migração/cadastro) exigem `APP_CONTEXTO=docker` (definido pelo Dockerfile), para que um `.env` de PROD no notebook nunca dispare coleta ou escrita. Exceções: `--simular` (preparação) e `--dry-run` (coleta) não escrevem nada e funcionam fora do container; e o escape explícito `--permitir-fora-docker` nos CLIs `tools/executar_todas_lojas.py` e de preparação (o agendador `python -m coletor` não tem escape). O escape não dispensa as demais travas (`PROD_DB_NAME`); em `executar_todas_lojas.py` ele exige também `--confirmar-banco NOME` (nome exato do banco), como na preparação (`--dry-run` e `--listar` não exigem).
+- **Regra do container:** com `APP_ENV=prod`, o agendador, `executar_todas_lojas.py` e todos os scripts de preparação (`preparar_banco.py` e os 4 de migração/cadastro) exigem `APP_CONTEXTO=docker` (definido pelo Dockerfile), para que um `.env.prod` no notebook nunca dispare coleta ou escrita. Exceções: `--simular` (preparação) e `--dry-run` (coleta) não escrevem nada e funcionam fora do container; e o escape explícito `--permitir-fora-docker` nos CLIs `tools/executar_todas_lojas.py` e de preparação (o agendador `python -m coletor` não tem escape). O escape não dispensa as demais travas (`PROD_DB_NAME`); em `executar_todas_lojas.py` ele exige também `--confirmar-banco NOME` (nome exato do banco), como na preparação (`--dry-run` e `--listar` não exigem).
 - Scripts de preparação de banco fora do DEV exigem `--confirmar-banco NOME` com o nome exato do banco.
 - **API:** com `APP_ENV=prod`, o startup da API valida banco/host contra `PROD_DB_NAME`/`PROD_DB_HOST` e falha rápido (sem senha na mensagem) se divergirem. Com `APP_ENV=dev` (padrão) a API não valida o alvo (comportamento de sempre).
+
+### Ambientes DEV e PROD (arquivos de variáveis)
+
+Cada ambiente tem o seu arquivo, nunca versionado (só os modelos `.env.dev.example` e `.env.prod.example` vão para o git):
+
+| Ambiente | Arquivo | Como é lido |
+|---|---|---|
+| DEV (notebook) | `.env.dev` | `config/arquivo_env.py` carrega no import (`APP_ENV=dev` é o padrão) |
+| PROD (Docker) | `.env.prod` | Só via `env_file` do `docker-compose.yml`; no container (`APP_CONTEXTO=docker`) nenhum arquivo é lido pelo código |
+
+- Fora do Docker, `APP_ENV=prod` lê somente `.env.prod` (nunca `.env`/`.env.dev`); sem esse arquivo, usa apenas as variáveis do processo.
+- Compatibilidade DEV: sem `.env.dev` e com um `.env` antigo, o `.env` é usado com aviso para renomear; com os dois, vale `.env.dev` (com aviso).
+- `ENV_FILE=caminho` escolhe outro arquivo. Variáveis já definidas no processo nunca são sobrescritas.
+- Anti-contaminação: se o arquivo declara `APP_ENV` diferente do ambiente selecionado (ex.: `.env.dev` com `APP_ENV=prod`), o carregamento falha com `AmbienteInvalido`.
+- As travas de banco (seção 10.2) continuam valendo em qualquer caso.
+- Em PROD, `DB_NAME` (ou `DATABASE_URL`) é obrigatório: sem ele a conexão cai no `app.conf`/padrão e a guarda bloqueia dizendo que o banco difere de `PROD_DB_NAME`. `PROD_DB_HOST` é só o host (sem porta; a porta fica em `DB_PORT`) e deve ser igual ao de `DB_HOST`/`DATABASE_URL`.
+- `database/connection.py` valida o alvo sempre que `APP_ENV=prod`: banco/host da conexão precisam bater com `PROD_DB_NAME`/`PROD_DB_HOST`, senão levanta `AmbienteInvalido` já no import (visualizadores, `main.py` e demais scripts incluídos). Não exige Docker; em DEV nada muda.
+- **O `.env.prod` não deve ficar no notebook de desenvolvimento.** Ele existe só no servidor/host do Docker; assim, mesmo com `APP_ENV=prod` no shell, nada em DEV encontra credenciais de PROD.
 
 ### 10.3 Build e conferência da agenda
 
@@ -615,7 +634,7 @@ Edite `COLETA_DIAS`/`COLETA_HORARIOS` no `.env.prod` e rode `docker compose up -
 
 ### 10.7 Novos grupos e tipos de produto
 
-As categorias vêm de `tipos_produto` (ativos) no banco, então um grupo/tipo novo entra na coleta sem mudar o agendador: cadastre o tipo (com `categoria_template`) e implemente o scraper/caminho da categoria como descrito na seção 2.2. Para PROD, inclua o tipo em `tools/inserir_tipos_produto_dev.py` (usado pelo `preparar_banco.py`) e rode `preparar_banco.py` de novo (é idempotente). `COLETA_CATEGORIAS` pode restringir a coleta.
+As categorias vêm de `tipos_produto` (ativos) no banco, então um grupo/tipo novo entra na coleta sem mudar o agendador: cadastre o tipo (com `categoria_template`) e implemente o scraper/caminho da categoria como descrito na seção 2.2. Para PROD, inclua o tipo em `tools/inserir_tipos_produto.py` (usado pelo `preparar_banco.py`) e rode `preparar_banco.py` de novo (é idempotente). `COLETA_CATEGORIAS` pode restringir a coleta.
 
 ### 10.8 Acesso à API
 

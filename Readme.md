@@ -33,7 +33,7 @@ pc-price-monitor/
 │       └── historico.py       # GET /historico/{produto}
 ├── requirements.txt
 ├── main.py
-└── .env.example
+└── .env.dev.example
 ```
 
 ## Setup
@@ -52,7 +52,7 @@ pc-price-monitor/
    playwright install chromium
    ```
 
-3. Copie `.env.example` para `.env` e configure apenas:
+3. Copie `.env.dev.example` para `.env.dev` (DEV; o PROD usa `.env.prod` no Docker) e configure apenas:
    - `SITES_ENABLED`
    - `PRODUCT_NAME`
    - `SCRAPER_HEADLESS`
@@ -131,7 +131,7 @@ docker compose up -d
 ```
 
 Detalhes (preparacao do banco, agenda, seguranca, troubleshooting) em
-`docs/SCRAPERS_E_DASHBOARD.md`, secao 10. Em dev, `APP_ENV=dev` (padrao) so opera em `pcprice_Dev`.
+`docs/SCRAPERS_E_DASHBOARD.md`, secao 10. Em dev, `APP_ENV=dev` (padrao) le o `.env.dev` e so opera em `pcprice_Dev`; o PROD usa `.env.prod` (via `env_file` do Docker). `ENV_FILE` escolhe outro arquivo.
 
 ## Endpoints
 
@@ -144,7 +144,7 @@ Detalhes (preparacao do banco, agenda, seguranca, troubleshooting) em
 1. Crie o scraper em `app/scrapers/<loja>/` herdando de `BaseScraper`.
 2. Registre a loja na tabela `public.sites` (colunas `nome_site`, `link`, `ativo`).
    O `exec_path` é inferido pelo padrão `scrapers.<loja>.<loja>_scraper.<Loja>Scraper`
-   e a URL pode ser sobrescrita por `<LOJA>_URL` no `.env`.
+   e a URL pode ser sobrescrita por `<LOJA>_URL` no `.env.dev`.
 3. Para fluxos especializados, crie templates em
    `app/scrapers/<loja>/templates/` e adicione cada categoria a
    `CATEGORY_TEMPLATE_CATALOG` em `app/scrapers/site_factory.py`.
