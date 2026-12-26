@@ -17,6 +17,13 @@ from bs4 import BeautifulSoup
 
 from config.settings import SCRAPER_HEADLESS, SCRAPER_LAUNCH_ARGS
 
+from ...base.fallback_caminhos import (
+    CaminhoSemResultado,
+    exigir_itens_da_categoria,
+    filtrar_se_alternativa,
+    pesquisar_com_fallback,
+    verificar_url_final,
+)
 from ...base.produto_utils import (
     ProdutoColetado,
     RespostaPagina,
@@ -25,7 +32,7 @@ from ...base.produto_utils import (
     truncar_texto,
 )
 from ...categorias import canonico
-from ..caminhos import caminho_categoria
+from ..caminhos import caminho_categoria, caminhos_candidatos
 from ..terabyte_scraper import TerabyteScraper
 
 def _slug(valor: str) -> str:
@@ -105,6 +112,9 @@ class TerabytePerifericosTemplate(TerabyteScraper):
         self._page = None
         self._html_categoria = ""
         self.motivos_extracao: dict[str, int] = {}
+        self.caminho_usado: str | None = None
+        self.usou_alternativa = False
+        self._tipo_pesquisado: str | None = None
 
     # --- navegador -------------------------------------------------------------
     def _iniciar_navegador(self) -> None:
@@ -147,10 +157,13 @@ class TerabytePerifericosTemplate(TerabyteScraper):
                     f"Bloqueio Cloudflare persistente em {url} (HTTP {status or 403})"
                 )
             self._page.wait_for_timeout(2000)
+        if status == 404 and not desafio:
+            raise CaminhoSemResultado(f"Pagina nao encontrada em {url} (HTTP 404)")
         if status >= 400 and not desafio:
             raise ValueError(f"Resposta inesperada em {url} (HTTP {status})")
 
         self._page.wait_for_timeout(2500)
+        verificar_url_final(url, self._page.url)  # a loja redireciona slug invalido para pagina generica
         return RespostaPagina(status_code=200, url=self._page.url, text=self._page.content())
 
     # --- fluxo -----------------------------------------------------------------
@@ -160,10 +173,14 @@ class TerabytePerifericosTemplate(TerabyteScraper):
         self._iniciar_navegador()
         return RespostaPagina(status_code=200, url=url, text="")
 
-    def _montar_url_categoria(self, produto: str) -> str:
+    def _tipo_da_categoria(self, produto: str) -> str:
         tipo = canonico(produto)
         if tipo is None:
             raise ValueError(f"Categoria '{produto}' nao mapeada para a Terabyte")
+        return tipo
+
+    def _montar_url_categoria(self, produto: str) -> str:
+        tipo = self._tipo_da_categoria(produto)
         caminho = caminho_categoria(tipo)
         if caminho is None:
             raise ValueError(f"Categoria '{produto}' sem caminho confirmado na Terabyte")
@@ -173,10 +190,25 @@ class TerabytePerifericosTemplate(TerabyteScraper):
         return int(self._page.evaluate("() => document.querySelectorAll('.product-item').length"))
 
     def pesquisar_produto(self, produto: str) -> RespostaPagina:
-        url = self._montar_url_categoria(produto)
+        tipo = self._tipo_da_categoria(produto)
+        self._tipo_pesquisado = tipo
+        candidatos = caminhos_candidatos(tipo)
+        if not candidatos:
+            raise ValueError(f"Categoria '{produto}' sem caminho confirmado na Terabyte")
+        return pesquisar_com_fallback(
+            self, candidatos, caminho_categoria(tipo), self._pesquisar_caminho
+        )
+
+    def _pesquisar_caminho(self, caminho: str) -> RespostaPagina:
+        url = f"{self.url.rstrip('/')}{caminho}"
         resposta = self._navegar(url)
         if "product-item" not in resposta.text:
-            raise ValueError(f"Nenhum card de produto em {url} (HTTP {resposta.status_code})")
+            raise CaminhoSemResultado(f"Nenhum card de produto em {url} (HTTP {resposta.status_code})")
+
+        nomes = [p.nome_produto for p in extrair_cards(resposta.text, self.url.rstrip("/"), {})[0]]
+        exigir_itens_da_categoria(
+            self._tipo_pesquisado, nomes, len(caminhos_candidatos(self._tipo_pesquisado or "")) > 1
+        )
 
         # "CLIQUE PARA VER MAIS PRODUTOS": tenta ate max_paginas-1 vezes enquanto crescer.
         for _ in range(self.max_paginas - 1):
@@ -200,5 +232,8 @@ class TerabytePerifericosTemplate(TerabyteScraper):
 
     def extrair_produtos(self) -> tuple[list[ProdutoColetado], int]:
         self.motivos_extracao = {}
-        return extrair_cards(self._html_categoria, self.url.rstrip("/"), self.motivos_extracao)
+        produtos, descartados = extrair_cards(
+            self._html_categoria, self.url.rstrip("/"), self.motivos_extracao
+        )
+        return filtrar_se_alternativa(self, produtos, descartados, self._tipo_pesquisado)
 

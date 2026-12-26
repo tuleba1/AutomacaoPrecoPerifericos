@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
+from .categorias import canonico
 from .relevancia import CATEGORIAS_COM_FILTRO_SCRAPER, nome_pertence_a_categoria
 
 PRECO_MAXIMO = Decimal("100000")
@@ -105,6 +106,8 @@ def validar_produtos(
     Duplicatas (mesmo nome, sem diferenciar maiusculas) mantem a de menor preco.
     """
     relatorio = RelatorioValidacao()
+    if categoria:
+        categoria = canonico(categoria) or categoria
     filtrar_tipo = categoria in CATEGORIAS_COM_FILTRO_SCRAPER
     por_nome: dict[str, int] = {}
 

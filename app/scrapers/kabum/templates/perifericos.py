@@ -11,13 +11,21 @@ from decimal import Decimal, InvalidOperation
 
 import requests
 
+from ...base.fallback_caminhos import (
+    CaminhoSemResultado,
+    eh_busca,
+    exigir_itens_da_categoria,
+    filtrar_se_alternativa,
+    pesquisar_com_fallback,
+    verificar_url_final,
+)
 from ...base.produto_utils import (
     ProdutoColetado,
     inferir_marca,
     truncar_texto,
 )
 from ...categorias import canonico
-from ..caminhos import caminho_categoria
+from ..caminhos import caminho_categoria, caminhos_candidatos
 from ..kabum_scraper import KabumScraper
 
 RGX_NEXT_DATA = re.compile(
@@ -122,11 +130,18 @@ class KabumPerifericosTemplate(KabumScraper):
         self.pausa_segundos = 1.5
         self.status_bloqueio = {403, 429, 503}
         self._itens_brutos: list[dict] = []
+        self.caminho_usado: str | None = None
+        self.usou_alternativa = False
+        self._tipo_pesquisado: str | None = None
 
-    def _montar_url_categoria(self, produto: str) -> str:
+    def _tipo_da_categoria(self, produto: str) -> str:
         tipo = canonico(produto)
         if tipo is None:
             raise ValueError(f"Categoria '{produto}' nao mapeada para a Kabum")
+        return tipo
+
+    def _montar_url_categoria(self, produto: str) -> str:
+        tipo = self._tipo_da_categoria(produto)
         caminho = caminho_categoria(tipo)
         if caminho is None:
             raise ValueError(f"Categoria '{produto}' sem caminho confirmado na Kabum")
@@ -142,6 +157,8 @@ class KabumPerifericosTemplate(KabumScraper):
             raise ValueError(
                 f"Bloqueio detectado na pagina {pagina} (HTTP {resposta.status_code})"
             )
+        if resposta.status_code == 404:
+            raise CaminhoSemResultado(f"HTTP 404 em {url}")
         if resposta.status_code != 200:
             raise ValueError(
                 f"Resposta inesperada na pagina {pagina}: HTTP {resposta.status_code}"
@@ -149,7 +166,19 @@ class KabumPerifericosTemplate(KabumScraper):
         return resposta
 
     def pesquisar_produto(self, produto: str) -> requests.Response:
-        url = self._montar_url_categoria(produto)
+        tipo = self._tipo_da_categoria(produto)
+        self._tipo_pesquisado = tipo
+        candidatos = caminhos_candidatos(tipo)
+        if not candidatos:
+            raise ValueError(f"Categoria '{produto}' sem caminho confirmado na Kabum")
+        return pesquisar_com_fallback(
+            self, candidatos, caminho_categoria(tipo),
+            lambda caminho: self._pesquisar_caminho(produto, caminho),
+        )
+
+    def _pesquisar_caminho(self, produto: str, caminho: str) -> requests.Response:
+        url = f"{self.url.rstrip('/')}{caminho}"
+        busca = eh_busca(caminho)
         self._itens_brutos = []
         primeira: requests.Response | None = None
         total_paginas = 1
@@ -158,6 +187,10 @@ class KabumPerifericosTemplate(KabumScraper):
             if pagina > 1:
                 time.sleep(self.pausa_segundos)
             resposta = self._buscar_pagina(url, pagina)
+            if pagina == 1:
+                verificar_url_final(
+                    url, resposta.url, busca=busca, principal=caminho_categoria(self._tipo_pesquisado or "")
+                )
             primeira = primeira or resposta
             catalogo = extrair_catalogo(extrair_next_data(resposta.text))
             itens = catalogo.get("data") or []
@@ -173,7 +206,16 @@ class KabumPerifericosTemplate(KabumScraper):
                 break
 
         if primeira is None or not self._itens_brutos:
-            raise ValueError("A pesquisa da Kabum nao retornou produtos")
+            raise CaminhoSemResultado(f"A pesquisa da Kabum nao retornou produtos em {url}")
+        agora = time.time()
+        nomes = []
+        for item in self._itens_brutos:
+            produto_item = produto_de_item(item, agora, self.url.rstrip("/"))
+            if produto_item is not None:
+                nomes.append(produto_item.nome_produto)
+        exigir_itens_da_categoria(
+            self._tipo_pesquisado, nomes, len(caminhos_candidatos(self._tipo_pesquisado or "")) > 1
+        )
         self._resultado_busca = primeira
         return primeira
 
@@ -187,5 +229,5 @@ class KabumPerifericosTemplate(KabumScraper):
                 descartados += 1
                 continue
             produtos.append(produto)
-        return produtos, descartados
+        return filtrar_se_alternativa(self, produtos, descartados, self._tipo_pesquisado)
 

@@ -95,10 +95,11 @@ class ValidarProdutosQATests(unittest.TestCase):
                 r = validar_produtos([p("Samsung 870 Evo"), p("Suporte X")], categoria=cat)
                 self.assertEqual(len(r.validos), 2)
 
-    def test_alias_nao_filtra_na_validacao_direta(self):
-        # validar_produtos espera categoria canonica; alias nao e resolvido aqui (documenta comportamento)
+    def test_alias_e_canonizado_e_filtra_na_validacao_direta(self):
+        # validar_produtos canoniza a categoria (alias "monitor" -> canonico com filtro)
         r = validar_produtos([p("Smart TV")], categoria="monitor")
-        self.assertEqual(len(r.validos), 1)
+        self.assertEqual(len(r.validos), 0)
+        self.assertEqual(r.motivos, {"fora_da_categoria": 1})
 
     def test_um_motivo_por_item_e_ordem(self):
         itens = [

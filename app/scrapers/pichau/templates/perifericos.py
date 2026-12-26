@@ -31,7 +31,14 @@ try:
 except ImportError:
     from app.scrapers.categorias import canonico as canonico_de
 
-from ..caminhos import caminho_categoria
+from ..caminhos import caminho_categoria, caminhos_candidatos
+from ...base.fallback_caminhos import (
+    CaminhoSemResultado,
+    exigir_itens_da_categoria,
+    filtrar_se_alternativa,
+    pesquisar_com_fallback,
+    verificar_url_final,
+)
 from .base import validar_rota
 
 
@@ -47,6 +54,9 @@ class PichauPerifericosTemplate(PichauScraper):
         self._html_paginas_pesquisa: list[str] = []
         self.status_bloqueio =  {403, 429, 503}
         self.motivos_extracao: dict[str, int] = {}
+        self.caminho_usado: str | None = None
+        self.usou_alternativa = False
+        self._tipo_pesquisado: str | None = None
 
     def validar_pagina(self, response: requests.Response) -> bool:
         return validar_rota(self, response)
@@ -66,11 +76,16 @@ class PichauPerifericosTemplate(PichauScraper):
         caminho = caminho_categoria(canonico)
         if caminho is None:
             raise ValueError(f"Categoria '{produto}' sem caminho confirmado na Pichau")
+        return self._url_do_caminho(caminho)
+
+    def _url_do_caminho(self, caminho: str) -> str:
+        """URL absoluta de um caminho da tabela (aceita query, ex.: /search?q=notebook)."""
         url_base = urlparse(self.url)
+        destino = urlparse(caminho)
         # preserva um eventual prefixo de path da URL base (ex.: /loja/perifericos)
-        prefixo = re.split(r"/(?:perifericos|hardware|monitores)(?:/|$)", url_base.path or "")[0]
+        prefixo = re.split(r"/(?:perifericos|hardware|monitores|notebooks)(?:/|$)", url_base.path or "")[0]
         return urlunparse(
-            (url_base.scheme, url_base.netloc, f"{prefixo.rstrip('/')}{caminho}", "", "", "")
+            (url_base.scheme, url_base.netloc, f"{prefixo.rstrip('/')}{destino.path}", "", destino.query, "")
         )
 
     def _montar_url_produto(self, produto: str) -> str:
@@ -171,14 +186,17 @@ class PichauPerifericosTemplate(PichauScraper):
                 return urljoin(response.url, href)
         return None
 
-    def _coletar_paginas_resultado(self, produto: str) -> list[requests.Response]:
+    def _coletar_paginas_resultado(
+        self, produto: str, url_base_produto: str | None = None
+    ) -> list[requests.Response]:
         if self._pagina_inicial is None:
             raise ValueError("A página da categoria não foi acessada antes da pesquisa")
 
         if self._cookies_expirados():
             self.renovar_cookies()
 
-        url_base_produto = self._montar_url_produto(produto)
+        if url_base_produto is None:
+            url_base_produto = self._montar_url_produto(produto)
         paginas: list[requests.Response] = []
 
         self.logger.info(
@@ -234,7 +252,7 @@ class PichauPerifericosTemplate(PichauScraper):
                         pagina,
                         resposta.url,
                     )
-                    raise ValueError(
+                    raise CaminhoSemResultado(
                         f"Categoria não encontrada (HTTP 404) na página {pagina}: {resposta.url}"
                     )
 
@@ -255,6 +273,9 @@ class PichauPerifericosTemplate(PichauScraper):
                 raise ValueError(
                     f"Resposta inesperada na página {pagina}: HTTP {resposta.status_code}"
                 )
+
+            if pagina == 1:
+                verificar_url_final(url_pagina, resposta.url)
 
             if not resposta.text.strip():
                 self.logger.warning("Página %s vazia em %s", pagina, resposta.url)
@@ -362,6 +383,9 @@ class PichauPerifericosTemplate(PichauScraper):
                 for produto in produtos
             }.values()
         )
+        deduplicados, descartados = filtrar_se_alternativa(
+            self, deduplicados, descartados, self._tipo_pesquisado
+        )
         self.logger.info(
             "ExtraÃ§Ã£o finalizada | itens_vÃ¡lidos=%s | itens_descartados=%s",
             len(deduplicados),
@@ -370,9 +394,35 @@ class PichauPerifericosTemplate(PichauScraper):
         return deduplicados, descartados
 
     def pesquisar_produto(self, produto: str) -> requests.Response:
-        paginas = self._coletar_paginas_resultado(produto)
+        tipo = canonico_de(produto)
+        self._tipo_pesquisado = tipo
+        self.caminho_usado = None
+        self.usou_alternativa = False
+        if tipo is None:  # termo livre: fluxo antigo (slug em /perifericos)
+            return self._finalizar_pesquisa(self._coletar_paginas_resultado(produto))
+        candidatos = caminhos_candidatos(tipo)
+        if not candidatos:
+            raise ValueError(f"Categoria '{produto}' sem caminho confirmado na Pichau")
+        return pesquisar_com_fallback(
+            self, candidatos, caminho_categoria(tipo),
+            lambda caminho: self._finalizar_pesquisa(
+                self._coletar_paginas_resultado(produto, self._url_do_caminho(caminho))
+            ),
+        )
+
+    def _finalizar_pesquisa(self, paginas: list[requests.Response]) -> requests.Response:
         if not paginas:
-            raise ValueError("A pesquisa não retornou páginas com produtos")
+            raise CaminhoSemResultado("A pesquisa não retornou páginas com produtos")
+
+        tipo = getattr(self, "_tipo_pesquisado", None)
+        if tipo:
+            nomes = []
+            for pagina in paginas:
+                for card in BeautifulSoup(pagina.text, "html.parser").select("a[data-cy='list-product']"):
+                    nome_tag = card.select_one("h2[class*='product_info_title']") or card.select_one("h2")
+                    if nome_tag:
+                        nomes.append(nome_tag.get_text(" ", strip=True))
+            exigir_itens_da_categoria(tipo, nomes, len(caminhos_candidatos(tipo)) > 1)
 
         self._paginas_pesquisa = paginas
         self._html_paginas_pesquisa = [pagina.text for pagina in paginas]
