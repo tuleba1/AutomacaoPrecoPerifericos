@@ -265,7 +265,7 @@ Outras opções: `--max-paginas N` (limite de páginas por categoria) e `--pausa
 
 - As lojas rodam em sequência, com uma pausa entre elas e nunca em paralelo.
 - No final aparece uma tabela-resumo: loja, categoria, coletados, válidos, descartados e o motivo, status e erro.
-- O relatório é salvo em `tests/evidencias/execucao_lojas_<data>_<hora>.json` e `.txt`.
+- O relatório é salvo em `tests/evidencias/execucao_lojas_<YYYYmmdd_HHMMSS>_<loja>.json` e `.txt` (`<loja>` é o nome da loja, ou `todas` quando a execução cobre mais de uma).
 
 Fluxo antigo, por site (usa `SITES_ENABLED` quando não há `--site`):
 
@@ -485,11 +485,15 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
 | `APP_ENV` | `dev` | `dev` só opera no banco `pcprice_Dev`; `prod` exige `PROD_DB_NAME` (seção 10.2) |
 | `APP_CONTEXTO` | — | `docker` (definido pelo Dockerfile); o agendador recusa `APP_ENV=prod` sem ele |
 | `PROD_DB_NAME`, `PROD_DB_HOST` | — | Trava de PROD: nome exato do banco (obrigatório) e host esperado (opcional) |
-| `COLETA_DIAS` | — | Dias do mês da coleta agendada, ex.: `1,10,20` ou `ultimo` |
-| `COLETA_HORARIOS` | — | Horários `HH:MM`, ex.: `06:00,18:00` |
+| `SITE` | — | Loja do serviço de coleta (`kabum`, `pichau` ou `terabyte`); uma só por serviço. Vence `COLETA_LOJAS` |
+| `HORA` | — | Horários `HH:MM` da coleta, separados por `\|` ou `,` (ex.: `"13:00\|18:00"`, sempre entre aspas no YAML). Vence `COLETA_HORARIOS` |
+| `DIAS` | vazio = todos os dias | Dias do mês, ex.: `1,10,20,ultimo`; vazio/ausente/`todos`/`*` = todo dia. Vence `COLETA_DIAS` |
+| `COLETA_DIAS` | todos os dias | Nome canônico de `DIAS` (padrão global) |
+| `COLETA_HORARIOS` | — | Nome canônico de `HORA`; obrigatório se `HORA` não existir |
+| `COLETOR_COM_NAVEGADOR` | — | Definida pelo Dockerfile: `false` nas imagens leves (Kabum/Pichau), `true` na Terabyte; `false` + loja Terabyte recusa a coleta |
 | `COLETA_TZ` | `America/Sao_Paulo` | Fuso da agenda |
 | `COLETA_TOLERANCIA_MIN` | 15 | Atraso máximo (min) para ainda executar um disparo |
-| `COLETA_LOJAS`, `COLETA_CATEGORIAS`, `COLETA_PAUSA` | vazio | Restringem lojas/categorias e definem a pausa entre execuções; vazio = tudo |
+| `COLETA_LOJAS`, `COLETA_CATEGORIAS`, `COLETA_PAUSA` | vazio | Restringem lojas (várias, para `--agora`; no modo agendado use `SITE`)/categorias e definem a pausa entre execuções; vazio = tudo |
 | `COLETA_RELATORIO_DIR` | `tests/evidencias` | Pasta dos relatórios JSON/TXT da coleta (no Docker: `/app/data/relatorios`) |
 | `SCRAPER_NO_SANDBOX` | `false` | `true` inicia o Chromium com `--no-sandbox` (só se não subir no container) |
 | `API_DOCS` | `true` | `false` desliga `/docs`, `/redoc` e `/openapi.json` |
@@ -526,14 +530,14 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
 
 ## 10. Deploy em PROD (Docker)
 
-O `docker-compose.yml` sobe dois serviços: **`coletor`** (agendador que coleta todas as lojas e categorias ativas) e **`api`** (API + dashboard). O PostgreSQL de PROD fica **fora** do compose.
+O `docker-compose.yml` sobe quatro serviços: **`coletor-kabum`**, **`coletor-pichau`** e **`coletor-terabyte`** (uma imagem e um agendador por loja, cada um com `SITE`, `HORA` e `DIAS` próprios; coletam todas as categorias ativas da sua loja) e **`api`** (API + dashboard). O PostgreSQL de PROD fica **fora** do compose.
 
 ### 10.1 Pré-requisitos
 
-- Docker e Docker Compose v2.
+- Docker e Docker Compose v2 **>= 2.24** (o `env_file` com `required: false` exige; em versão anterior troque o bloco por `env_file: stack.env` ou `.env.prod`).
 - Um PostgreSQL de PROD acessível pelo container, com um banco **vazio ou já preparado** (nunca `pcprice_Dev`).
 - `cp .env.prod.example .env.prod` e preencher (valores `CHANGE_ME`). O `.env.prod` é ignorado pelo git e pelo `.dockerignore`: segredos não entram na imagem nem no repositório.
-- Banco no próprio host: `DB_HOST=host.docker.internal` e, no Linux, descomentar o bloco `extra_hosts` (`host.docker.internal:host-gateway`) nos dois serviços do compose.
+- Banco no próprio host: `DB_HOST=host.docker.internal` e, no Linux, descomentar o bloco `extra_hosts` (`host.docker.internal:host-gateway`) nos serviços do compose.
 
 ### 10.2 Separação DEV/PROD
 
@@ -551,7 +555,7 @@ Cada ambiente tem o seu arquivo, nunca versionado (só os modelos `.env.dev.exam
 | Ambiente | Arquivo | Como é lido |
 |---|---|---|
 | DEV (notebook) | `.env.dev` | `config/arquivo_env.py` carrega no import (`APP_ENV=dev` é o padrão) |
-| PROD (Docker) | `.env.prod` | Só via `env_file` do `docker-compose.yml`; no container (`APP_CONTEXTO=docker`) nenhum arquivo é lido pelo código |
+| PROD (Docker) | `.env.prod` e/ou `stack.env` | Só via `env_file` do `docker-compose.yml` (ambos opcionais; `stack.env` é o arquivo que o Portainer gera a partir das Environment variables e vence o `.env.prod`); no container (`APP_CONTEXTO=docker`) nenhum arquivo é lido pelo código. O `environment:` do compose vence o `env_file` (`APP_ENV: prod` não é sobrescrevível). Sem nenhum dos dois, `PROD_DB_NAME` falta e a conexão falha fechada com `AmbienteInvalido` |
 
 - Fora do Docker, `APP_ENV=prod` lê somente `.env.prod` (nunca `.env`/`.env.dev`); sem esse arquivo, usa apenas as variáveis do processo.
 - Compatibilidade DEV: sem `.env.dev` e com um `.env` antigo, o `.env` é usado com aviso para renomear; com os dois, vale `.env.dev` (com aviso).
@@ -568,21 +572,23 @@ Cada ambiente tem o seu arquivo, nunca versionado (só os modelos `.env.dev.exam
 
 ```bash
 docker compose build
-docker compose run --rm coletor --mostrar-agenda
+docker compose run --rm coletor-kabum --mostrar-agenda
 ```
 
-`--mostrar-agenda` valida `COLETA_*` e lista as próximas 5 coletas; não acessa o banco nem as lojas. Imagens: `precos-coletor:prod` (base `mcr.microsoft.com/playwright/python:v<versão do playwright em Requirements.lock>-noble`, com Chromium) e `precos-api:prod` (`python:3.12-slim`, sem navegador). A versão do Playwright é fixa e igual à tag da imagem; para atualizar, mude as duas juntas (`ARG PLAYWRIGHT_VERSION` no Dockerfile e `playwright==` no `Requirements.lock`; um teste confere).
+`--mostrar-agenda` valida `SITE`/`HORA`/`DIAS` (ou os nomes canônicos `COLETA_*`) e lista a loja e as próximas 5 coletas; não acessa o banco nem as lojas. Imagens (targets do Dockerfile): `precos-coletor-kabum:prod` e `precos-coletor-pichau:prod` (`python:3.12-slim`, sem navegador), `precos-coletor-terabyte:prod` (base `mcr.microsoft.com/playwright/python:v<versão do playwright em Requirements.lock>-noble`, com Chromium; só a Terabyte usa navegador) e `precos-api:prod` (`python:3.12-slim`, sem navegador). O `SITE` é fixado em cada imagem e repetido no compose; a imagem leve recusa a Terabyte (`COLETOR_COM_NAVEGADOR=false`). A versão do Playwright é fixa e igual à tag da imagem; para atualizar, mude as duas juntas (`ARG PLAYWRIGHT_VERSION` no Dockerfile e `playwright==` no `Requirements.lock`; um teste confere).
 
 ### 10.4 Preparar o banco de PROD (uma vez)
+
+> A preparação roda **uma vez, manualmente**, a partir da imagem `api` (no Portainer: console do container `api`). Os coletores não a executam.
 
 1. Faça backup, se o banco já tiver dados: `pg_dump -Fc -h <host> -U <usuario> <banco> > backup.dump`.
 2. Veja o plano sem escrever nada:
    ```bash
-   docker compose run --rm --entrypoint python coletor tools/preparar_banco.py --simular
+   docker compose run --rm --entrypoint python api tools/preparar_banco.py --simular
    ```
 3. Aplique, confirmando o nome exato do banco:
    ```bash
-   docker compose run --rm --entrypoint python coletor tools/preparar_banco.py --confirmar-banco NOME_DO_BANCO
+   docker compose run --rm --entrypoint python api tools/preparar_banco.py --confirmar-banco NOME_DO_BANCO
    ```
 
 A preparação **desativa** (`ativo = false`, sem apagar linhas) os tipos plurais antigos `fontes` e `placas-mae`, que foram substituídos por `fonte` e `placa-mae`. Nenhum dado é removido.
@@ -591,44 +597,59 @@ O `preparar_banco.py` é idempotente e roda numa única transação (qualquer er
 
 ### 10.5 Subir, acompanhar e operar
 
-**Smoke test obrigatório antes de subir** (valida banco, lock, Chromium e uma loja real, com 1 página). Atenção: ele **grava dados reais no banco de PROD** (uma categoria, 1 página, na Kabum):
+**Smoke test obrigatório antes de subir** (valida banco, lock e uma loja real, com 1 página). Atenção: ele **grava dados reais no banco de PROD** (uma categoria, 1 página, na Kabum):
 
 ```bash
-docker compose run --rm coletor --agora --lojas kabum --categorias mouse --max-paginas 1
+docker compose run --rm coletor-kabum --agora --lojas kabum --categorias mouse --max-paginas 1
 ```
+
+Para conferir o Chromium, rode o equivalente no serviço `coletor-terabyte` (`--lojas terabyte`).
 
 Se o Chromium falhar ao iniciar (erro de sandbox/`clone`/`seccomp`), em ordem de preferência:
 
-1. Usar o perfil seccomp recomendado pela Playwright: baixe `seccomp_profile.json` do repositório da Playwright, ao lado do compose, e descomente `security_opt: - seccomp=./seccomp_profile.json` no serviço `coletor`.
+1. Usar o perfil seccomp recomendado pela Playwright: baixe `seccomp_profile.json` do repositório da Playwright, ao lado do compose, e descomente `security_opt: - seccomp=./seccomp_profile.json` no serviço `coletor-terabyte` (único com navegador).
 2. Último recurso: `SCRAPER_NO_SANDBOX=true` no `.env.prod`. Troca de segurança: o Chromium roda sem o sandbox próprio (menos isolamento contra páginas maliciosas); o risco é reduzido porque o container já roda como usuário não-root (`app`), sem portas publicadas. Mantenha `false` (padrão) se o teste passar.
 
 Só depois de o smoke test terminar com sucesso:
 
 ```bash
 docker compose up -d
-docker compose logs -f coletor
+docker compose logs -f coletor-kabum   # ou coletor-pichau / coletor-terabyte
 docker compose ps
 ```
 
 Coleta manual imediata (usa o lock; retorna 75 se já houver coleta rodando):
 
 ```bash
-docker compose run --rm coletor --agora
-docker compose run --rm coletor --agora --lojas kabum --categorias mouse --max-paginas 1
+docker compose run --rm coletor-kabum --agora
+docker compose run --rm coletor-kabum --agora --lojas kabum --categorias mouse --max-paginas 1
 ```
 
-Relatórios JSON/TXT de cada coleta ficam no volume `coletor_dados` (`/app/data/relatorios`); cookies das lojas, no volume `coletor_cookies`.
+**Troca de coletor único para um por loja:** rode `docker compose down` (ou remova a stack antiga) antes de subir os novos serviços, para o `coletor` antigo não coletar em paralelo (ele usava um lock global, diferente do lock por loja).
+
+Relatórios JSON/TXT de cada coleta ficam no volume `coletor_dados` (`/app/data/relatorios`), com o nome da loja (`execucao_lojas_<data>_<hora>_<loja>`); os três coletores compartilham os volumes (no Portainer o prefixo dos volumes é o nome da stack); cookies das lojas, no volume `coletor_cookies`.
 
 ### 10.6 Agenda
 
-Edite `COLETA_DIAS`/`COLETA_HORARIOS` no `.env.prod` e rode `docker compose up -d --force-recreate coletor`.
+Cada serviço de coleta tem a sua agenda no `environment` do `docker-compose.yml`:
 
-- **Dias:** 1 a 31 e/ou `ultimo`. Dia 29/30/31 em mês curto vira o último dia do mês, **uma vez só** (com `29,30,31` em fevereiro de 2027 a coleta roda dia 28 apenas).
-- **Horários:** `HH:MM` no fuso `COLETA_TZ`. Hora inexistente por horário de verão avança para a seguinte; hora repetida dispara só na primeira vez.
+```yaml
+environment:
+  SITE: kabum            # loja do serviço (kabum | pichau | terabyte)
+  HORA: "13:00|18:00"    # sempre entre aspas
+  # DIAS: "1,10,20,ultimo"   # vazio/ausente = todos os dias
+```
+
+Para mudar, edite o compose e rode `docker compose up -d --force-recreate coletor-kabum` (ou o serviço desejado).
+
+- **Variáveis e precedência:** `SITE`, `HORA` e `DIAS` são aliases de `COLETA_LOJAS`, `COLETA_HORARIOS` e `COLETA_DIAS`. O alias vence o nome canônico (se os dois existem e diferem, o log informa qual venceu). `COLETA_TZ` e `COLETA_TOLERANCIA_MIN` seguem comuns (no `.env.prod`/`stack.env`).
+- **Loja:** `SITE` aceita uma única loja por serviço. No modo agendado, sem `SITE` nem `COLETA_LOJAS` o coletor recusa subir (código 2). `--agora` sem loja coleta todas.
+- **Horários:** `HH:MM` separados por `|` ou `,` (espaços ignorados; `"13:00|18:00"` = `"13:00, 18:00"`); item vazio (`13:00||18:00`) é erro. No YAML use sempre aspas: sem elas, o YAML 1.1 lê `18:00` como número (sexagesimal). O fuso é `COLETA_TZ`. Hora inexistente por horário de verão avança para a seguinte; hora repetida dispara só na primeira vez. Sugestão: use minutos diferentes entre lojas (já feito no compose) para não coletar tudo ao mesmo tempo; o lock é por loja, então coletas de lojas diferentes podem rodar juntas.
+- **Dias:** 1 a 31 e/ou `ultimo`; vazio, ausente, `todos` ou `*` = todos os dias. Dia 29/30/31 em mês curto vira o último dia do mês, **uma vez só** (com `29,30,31` em fevereiro de 2027 a coleta roda dia 28 apenas).
 - **Disparo perdido** (container desligado, ou atraso maior que `COLETA_TOLERANCIA_MIN`): é pulado com log, sem recuperar. O próximo disparo é sempre calculado a partir do fim da coleta; nunca há fila.
-- Coletas são seriais, e um lock no PostgreSQL (`pg_try_advisory_lock`) impede duas simultâneas, inclusive entre o agendador e um `--agora`.
-- Uma coleta com falha (código 1) ou exceção é registrada no log e o agendador segue. Se o banco estiver fora do ar no disparo (não consegue adquirir o lock), o disparo é pulado com log e o agendador segue para o próximo, sem retry. Em `--agora`, isso retorna código 1 com mensagem clara.
-- **Reinício em loop:** configuração inválida derruba o serviço na inicialização e, com `restart: unless-stopped`, o container reinicia repetidamente. Diagnostique com `docker compose logs coletor` (a mensagem `ERRO DE CONFIGURACAO` ou `ABORTADO` cita a causa) e valide a agenda com `docker compose run --rm coletor --mostrar-agenda`. Corrija o `.env.prod` e rode `docker compose up -d --force-recreate coletor`.
+- Coletas de uma mesma loja são seriais, e um lock no PostgreSQL (`pg_try_advisory_lock`, uma chave **por loja**) impede duas simultâneas da mesma loja, inclusive entre o agendador e um `--agora`; a aquisição é tudo ou nada. A gravação do catálogo (`produtos_catalogo`) é serializada entre lojas por um lock transacional curto.
+- Uma coleta com falha (código 1) ou exceção é registrada no log e o agendador segue. Se o banco estiver fora do ar no disparo (não consegue adquirir o lock), o disparo é pulado com log e o agendador segue para o próximo, sem retry. Em `--agora`, isso retorna código 1 com mensagem clara; lock ocupado retorna 75 citando a loja.
+- **Reinício em loop:** configuração inválida derruba o serviço na inicialização e, com `restart: unless-stopped`, o container reinicia repetidamente. Diagnostique com `docker compose logs coletor-kabum` (a mensagem `ERRO DE CONFIGURACAO` ou `ABORTADO` cita a causa) e valide a agenda com `docker compose run --rm coletor-kabum --mostrar-agenda`. Corrija o compose/env e rode `docker compose up -d --force-recreate` no serviço.
 - **Encerramento (SIGTERM):** o `docker stop`/`down` não interrompe a loja em andamento: as demais lojas/categorias viram `pulado (encerrando)`, o relatório é gravado e o processo sai. `stop_grace_period` é de 300 s; se uma categoria demorar mais, o Docker mata o processo (o lock é liberado pelo PostgreSQL ao cair a conexão).
 - **Lock e pooler:** o lock usa conexão dedicada com keepalives TCP. O advisory lock é da sessão, então é **incompatível com PgBouncer em modo `transaction`**: conecte direto no PostgreSQL ou use pooler em modo `session`.
 
@@ -643,10 +664,21 @@ A porta 8000 só é publicada em `127.0.0.1` do servidor e `/docs` fica desligad
 ### 10.9 Solução de problemas
 
 - **Cloudflare/403/429 em IP de datacenter:** as lojas (principalmente Terabyte) podem bloquear IPs de servidor. Após 3 bloqueios seguidos, a coleta pula o restante da loja; as outras seguem. Alternativas: outro IP/egress, ou rodar a coleta de outra rede.
-- **Chromium cai ou trava:** o `shm_size: 1gb` já está no compose; aumente `mem_limit` se houver `OOM`. Evite `ipc: host`.
-- **Chromium não inicia no container:** como último recurso, `SCRAPER_NO_SANDBOX=true` no `.env.prod` (reduz o isolamento do navegador).
+- **Chromium cai ou trava (só `coletor-terabyte`):** o `shm_size: 1gb` já está no compose; aumente `mem_limit` se houver `OOM`. Evite `ipc: host`.
+- **Chromium não inicia no container:** como último recurso, `SCRAPER_NO_SANDBOX=true` no `.env.prod`/`stack.env` (reduz o isolamento do navegador).
 - **Cookies antigos/bloqueio persistente:** remova o volume: `docker compose down` e `docker volume rm precos-prod_coletor_cookies`.
 - **`ABORTADO: ...` ao iniciar:** confira `APP_ENV`, `PROD_DB_NAME`, `PROD_DB_HOST` e `DB_*` no `.env.prod`.
 - **`ERRO DE CONFIGURACAO` na agenda:** a mensagem cita a variável e o valor inválido; valide com `--mostrar-agenda`.
 - **Variáveis vazias:** não deixe `PICHAU_MAX_PAGINAS=` (e similares) definidas e vazias; comente a linha.
-- O `docker compose` lê o `.env.prod` já no `build`/`config`: o arquivo precisa existir.
+- O `env_file` do compose é opcional (`required: false`): sem `.env.prod` nem `stack.env` o serviço sobe sem `PROD_DB_NAME` e falha fechado com `AmbienteInvalido`.
+- **`a loja terabyte exige navegador; use a imagem coletor-terabyte (esta imagem nao tem Chromium)`:** o serviço está usando uma imagem leve; use o target `coletor-terabyte`.
+
+### 10.10 Portainer (stack a partir do repositório)
+
+1. **Stacks > Add stack > Repository.** URL do repositório do GitHub; **Reference** `refs/heads/Main` (o nome da branch tem `M` maiúsculo); **Compose path** `docker-compose.yml`. Se o repositório for privado, ative *Authentication* e use um token de acesso.
+2. Em **Environment variables** (modo *advanced*/texto) informe `PROD_DB_NAME`, `PROD_DB_HOST`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` (e, se quiser, `COLETA_TZ`, `COLETA_TOLERANCIA_MIN`, `COLETA_CATEGORIAS`). O Portainer grava isso em `stack.env`, que o compose lê. Não use `.env.prod` no servidor do Portainer.
+3. **Deploy the stack.** O Portainer faz o build das 4 imagens (`coletor-kabum`, `coletor-pichau`, `coletor-terabyte`, `api`) no próprio host; a primeira vez demora. Os volumes ganham o nome da stack como prefixo.
+4. **Preparar o banco (uma vez):** abra o console do container `api` (*Containers > api > Console*, comando `/bin/sh`) e rode `python tools/preparar_banco.py --simular`; se o plano estiver correto, `python tools/preparar_banco.py --confirmar-banco NOME_DO_BANCO`.
+5. **Smoke test:** no console do `coletor-kabum`, rode `python -m coletor --agora --lojas kabum --categorias mouse --max-paginas 1`. Ele **grava dados reais** no banco de PROD.
+6. **Mudar os horários:** edite `HORA`/`DIAS` no `docker-compose.yml` do repositório, faça commit/push na `Main` e use **Pull and redeploy** na stack (ou edite o compose diretamente no editor da stack).
+7. **Verificar:** em *Containers > coletor-<loja> > Logs*, o coletor loga as próximas coletas ao iniciar (`Proximas 5 coletas`) e `Aguardando proxima coleta`.
