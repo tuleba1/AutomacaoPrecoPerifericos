@@ -119,19 +119,23 @@ em `CATEGORY_TEMPLATE_CATALOG` e, se necessario, configure
 
 ## Deploy em PROD (Docker)
 
-`docker-compose.yml` sobe o `coletor` (coleta agendada de todas as lojas e categorias ativas, em
-dias do mes e horarios definidos por `COLETA_DIAS` / `COLETA_HORARIOS`) e a `api` (API + dashboard).
-O PostgreSQL de PROD fica fora do compose.
+`docker-compose.yml` sobe **uma imagem e um servico de coleta por loja** (`coletor-kabum`,
+`coletor-pichau`, `coletor-terabyte`; so a Terabyte usa a imagem com Chromium) e a `api` (API +
+dashboard). Cada coletor tem a sua agenda no `environment`: `SITE` (loja), `HORA` (ex.:
+`"13:00|18:00"`, separadores `|` ou `,`, sempre entre aspas) e `DIAS` (vazio = todos os dias).
+O lock de coleta e por loja. O PostgreSQL de PROD fica fora do compose. Requer Docker Compose >= 2.24.
 
 ```bash
-cp .env.prod.example .env.prod        # preencha; nao commite
+cp .env.prod.example .env.prod        # preencha; nao commite (no Portainer use as Environment variables)
 docker compose build
-docker compose run --rm coletor --mostrar-agenda
+docker compose run --rm coletor-kabum --mostrar-agenda
 docker compose up -d
 ```
 
-Detalhes (preparacao do banco, agenda, seguranca, troubleshooting) em
-`docs/SCRAPERS_E_DASHBOARD.md`, secao 10. Em dev, `APP_ENV=dev` (padrao) le o `.env.dev` e so opera em `pcprice_Dev`; o PROD usa `.env.prod` (via `env_file` do Docker). `ENV_FILE` escolhe outro arquivo.
+Detalhes (preparacao do banco pela imagem `api`, agenda, Portainer com `refs/heads/Main`,
+seguranca, troubleshooting) em `docs/SCRAPERS_E_DASHBOARD.md`, secao 10. Em dev, `APP_ENV=dev`
+(padrao) le o `.env.dev` e so opera em `pcprice_Dev`; o PROD usa `.env.prod` e/ou `stack.env`
+(via `env_file` do Docker). `ENV_FILE` escolhe outro arquivo.
 
 ## Endpoints
 
