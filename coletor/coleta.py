@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 
+from coletor.lojas import loja_do_env
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 TOOLS_DIR = ROOT_DIR / "tools"
 
@@ -29,7 +31,7 @@ def _csv(valor: str | None) -> list[str]:
 
 
 def opcoes_do_env(env: Mapping[str, str], modulo: ModuleType | None = None) -> dict:
-    """COLETA_LOJAS / COLETA_CATEGORIAS / COLETA_PAUSA -> kwargs de executar_coleta.
+    """SITE|COLETA_LOJAS / COLETA_CATEGORIAS / COLETA_PAUSA -> kwargs de executar_coleta.
 
     Vazio significa padrao: todas as lojas, categorias ativas descobertas no banco, pausa padrao.
     Levanta ValueError (mensagem em portugues) se algum valor for invalido.
@@ -37,11 +39,12 @@ def opcoes_do_env(env: Mapping[str, str], modulo: ModuleType | None = None) -> d
     modulo = modulo or carregar_coleta()
     opcoes: dict = {}
 
-    lojas = [l.lower() for l in _csv(env.get("COLETA_LOJAS"))]
-    desconhecidas = [l for l in lojas if l not in modulo.LOJAS]
-    if desconhecidas:
-        raise ValueError(f"COLETA_LOJAS invalido: {desconhecidas} (validas: {', '.join(modulo.LOJAS)})")
-    opcoes["lojas"] = tuple(lojas) if lojas else modulo.LOJAS
+    lojas = loja_do_env(env)  # SITE (uma loja) vence COLETA_LOJAS (varias)
+    if lojas is not None:
+        desconhecidas = [l for l in lojas if l not in modulo.LOJAS]
+        if desconhecidas:
+            raise ValueError(f"SITE/COLETA_LOJAS invalido: {desconhecidas} (validas: {', '.join(modulo.LOJAS)})")
+    opcoes["lojas"] = lojas if lojas else modulo.LOJAS
 
     termos = _csv(env.get("COLETA_CATEGORIAS"))
     if termos:

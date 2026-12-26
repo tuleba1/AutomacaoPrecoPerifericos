@@ -249,7 +249,7 @@ def plano_dry_run(lojas: list[str], categorias: list[str]) -> str:
     return "\n".join(linhas)
 
 
-def amostras_por_loja(desde: datetime, limite: int = 5) -> dict[str, list[dict]]:
+def amostras_por_loja(desde: datetime, limite: int = 5, lojas=LOJAS) -> dict[str, list[dict]]:
     consulta = text(
         """
         SELECT s.nome_site, pp.nome_produto, pp.preco, pp.preco_original, pp.disponivel,
@@ -266,7 +266,7 @@ def amostras_por_loja(desde: datetime, limite: int = 5) -> dict[str, list[dict]]
 
     saida: dict[str, list[dict]] = {}
     with SessionLocal() as session:
-        for loja in LOJAS:
+        for loja in lojas:
             linhas = session.execute(
                 consulta, {"desde": desde, "loja": loja.capitalize(), "limite": limite}
             ).mappings().all()
@@ -375,17 +375,19 @@ def executar_coleta(
     linhas = executar_plano(lojas, categorias, pausa, **extras)
 
     tabela = formatar_tabela(linhas)
-    amostras = amostras_por_loja(inicio)
+    amostras = amostras_por_loja(inicio, lojas=lojas)
     print("\n" + tabela)
 
     pasta = _pasta_relatorio(pasta_relatorio)
-    carimbo = inicio.strftime("%Y%m%d_%H%M%S")
+    sufixo = lojas[0] if len(lojas) == 1 else "todas"
+    carimbo = f"{inicio.strftime('%Y%m%d_%H%M%S')}_{sufixo}"
     pasta.mkdir(parents=True, exist_ok=True)
-    relatorio = {"banco": banco, "inicio": inicio.isoformat(), "execucoes": linhas, "amostras": amostras}
+    relatorio = {"banco": banco, "lojas": lojas, "inicio": inicio.isoformat(), "execucoes": linhas, "amostras": amostras}
     (pasta / f"execucao_lojas_{carimbo}.json").write_text(
         json.dumps(relatorio, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    txt = [f"Execucao {inicio:%Y-%m-%d %H:%M:%S} | banco={banco}", "", tabela, "", "Amostras (5 mais caros por loja):"]
+    lojas_txt = ", ".join(lojas)
+    txt = [f"Execucao {inicio:%Y-%m-%d %H:%M:%S} | lojas={lojas_txt} | banco={banco}", "", tabela, "", "Amostras (5 mais caros por loja):"]
     for loja, itens in amostras.items():
         txt.append(f"\n[{loja}]")
         txt += [f"  {i['categoria']:<16} R$ {i['preco']:>9}  {i['nome'][:80]}" for i in itens]

@@ -11,6 +11,9 @@ from sqlalchemy.orm import Session
 
 from database.connection import SessionLocal
 
+# Chave do lock transacional que serializa a gravacao do catalogo entre coletores de lojas diferentes.
+CHAVE_CATALOGO = 7_310_042_002
+
 
 @dataclass(frozen=True)
 class SiteInfo:
@@ -212,7 +215,7 @@ class ScraperRepository:
             if nome_limpo:
                 marcas_normalizadas.append(nome_limpo)
 
-        marcas_unicas = list(dict.fromkeys(marcas_normalizadas))
+        marcas_unicas = sorted(set(marcas_normalizadas))  # ordem estavel: evita deadlock entre lojas
         if not marcas_unicas:
             return {}
 
@@ -326,6 +329,9 @@ class ScraperRepository:
                     quantidade=quantidade,
                     data_referencia=data_pesquisa,
                 )
+                if produtos_catalogo:
+                    # Serializa o catalogo entre lojas concorrentes (sem UNIQUE, o NOT EXISTS nao e atomico).
+                    session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CHAVE_CATALOGO})
                 catalogo_inseridos = self._upsert_produtos_catalogo(
                     session,
                     id_tipo_produto=id_tipo_produto,

@@ -70,11 +70,17 @@ class CarregarAgendaTests(unittest.TestCase):
         self.assertEqual(ag.dias, (1, 15))
 
     def test_obrigatorias(self):
-        for faltando in ("COLETA_DIAS", "COLETA_HORARIOS"):
-            env = {k: v for k, v in self.BASE.items() if k != faltando}
-            with self.subTest(faltando), self.assertRaises(AgendaInvalida) as cm:
-                carregar_agenda(env)
-            self.assertIn(faltando, str(cm.exception))
+        env = {k: v for k, v in self.BASE.items() if k != "COLETA_HORARIOS"}
+        with self.assertRaises(AgendaInvalida) as cm:
+            carregar_agenda(env)
+        self.assertIn("COLETA_HORARIOS", str(cm.exception))
+        with self.assertRaises(AgendaInvalida) as cm:
+            carregar_agenda({**env, "HORA": ""})
+        self.assertIn("COLETA_HORARIOS", str(cm.exception))
+
+    def test_dias_ausente_significa_todos_os_dias(self):
+        env = {k: v for k, v in self.BASE.items() if k != "COLETA_DIAS"}
+        self.assertEqual(carregar_agenda(env).dias, ())
 
     def test_tz_invalido_e_valido(self):
         with self.assertRaises(AgendaInvalida) as cm:

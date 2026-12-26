@@ -415,7 +415,7 @@ class ValueErrorTests(unittest.TestCase):
              patch.object(cli.agendador, "executar_loop", side_effect=ValueError("bug")), \
              patch.object(cli.signal, "signal"), self.assertLogs("coletor", "INFO"):
             with self.assertRaises(ValueError):
-                self.rodar([], {"COLETA_DIAS": "1", "COLETA_HORARIOS": "06:00"})
+                self.rodar([], {"SITE": "kabum", "COLETA_DIAS": "1", "COLETA_HORARIOS": "06:00"})
 
 
 # ------------------------------------------------------------------ 3 e 9. Docker e documentacao
@@ -432,11 +432,14 @@ class DockerEDocsTests(unittest.TestCase):
         return self.docs.split("## 10. Deploy em PROD (Docker)")[1]
 
     def test_home_gravavel_no_coletor(self):
-        coletor = sem_comentarios(self.dockerfile).split("AS coletor")[1]
-        self.assertIn("--create-home", coletor)
-        self.assertIn("ENV HOME=/home/app", coletor)
-        self.assertRegex(coletor, r"chown -R app:app [^\n]*/home/app")
-        self.assertLess(coletor.index("ENV HOME"), coletor.index("USER app"))
+        corpo = sem_comentarios(self.dockerfile)
+        for alvo in ("coletor-leve", "coletor-navegador"):
+            with self.subTest(alvo):
+                coletor = corpo.split(f"AS {alvo}")[1].split("\nFROM ")[0]
+                self.assertTrue("--create-home" in coletor or "mkdir -p /home/app" in coletor)
+                self.assertIn("HOME=/home/app", coletor)
+                self.assertRegex(coletor, r"chown -R app:app [^\n]*/home/app")
+                self.assertLess(coletor.index("HOME=/home/app"), coletor.index("USER app"))
 
     def test_seccomp_comentado_e_nao_ativo(self):
         self.assertIn("# security_opt:", self.compose)
@@ -452,7 +455,7 @@ class DockerEDocsTests(unittest.TestCase):
 
     def test_doc_smoke_test_antes_do_up(self):
         s = self.secao10()
-        comando = "docker compose run --rm coletor --agora --lojas kabum --categorias mouse --max-paginas 1"
+        comando = "docker compose run --rm coletor-kabum --agora --lojas kabum --categorias mouse --max-paginas 1"
         self.assertIn(comando, s)
         self.assertIn("SCRAPER_NO_SANDBOX=true", s)
         self.assertIn("seccomp", s)

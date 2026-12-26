@@ -1,7 +1,7 @@
 """Calculo puro de agenda (sem I/O): dias do mes + horarios do dia em um fuso.
 
-Variaveis: COLETA_DIAS (ex.: 1,10,20,ultimo), COLETA_HORARIOS (ex.: 06:00,18:00),
-COLETA_TZ (padrao America/Sao_Paulo), COLETA_TOLERANCIA_MIN (padrao 15).
+Variaveis: DIAS ou COLETA_DIAS (ex.: 1,10,20,ultimo; vazio/todos/* = todos os dias),
+HORA ou COLETA_HORARIOS (ex.: 06:00|18:00 ou 06:00,18:00; o alias vence), COLETA_TZ (padrao America/Sao_Paulo), COLETA_TOLERANCIA_MIN (padrao 15).
 
 Regras:
 - Dia maior que o ultimo do mes (29/30/31 em mes curto) vira o ultimo dia, uma unica vez
@@ -14,11 +14,14 @@ Regras:
 from __future__ import annotations
 
 import calendar
+import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+logger = logging.getLogger("coletor")
 
 ULTIMO = -1  # marcador interno de "ultimo dia do mes"
 TZ_PADRAO = "America/Sao_Paulo"
@@ -28,6 +31,8 @@ TOLERANCIA_MAX_MIN = 1440  # 24 h
 
 _RGX_DIA = re.compile(r"[0-9]{1,2}")
 _RGX_HORARIO = re.compile(r"([0-9]{1,2}):([0-9]{2})")
+_SEPARADOR = re.compile(r"\s*[,|]\s*")
+TODOS_OS_DIAS = ("todos", "*")
 
 
 class AgendaInvalida(ValueError):
@@ -36,7 +41,7 @@ class AgendaInvalida(ValueError):
 
 @dataclass(frozen=True)
 class Agenda:
-    dias: tuple[int, ...]
+    dias: tuple[int, ...]  # vazio = todos os dias do mes
     horarios: tuple[time, ...]
     tz: ZoneInfo
     tolerancia_min: int = TOLERANCIA_PADRAO_MIN
@@ -47,7 +52,7 @@ def parse_dias(texto: str | None, variavel: str = "COLETA_DIAS") -> list[int]:
     if texto is None or not texto.strip():
         raise AgendaInvalida(f"{variavel} vazio: informe dias do mes, ex.: 1,10,20 (valor: {texto!r})")
     dias: set[int] = set()
-    for parte in texto.split(","):
+    for parte in _SEPARADOR.split(texto.strip()):
         item = parte.strip().lower()
         if item in ("ultimo", "último"):
             dias.add(ULTIMO)
@@ -65,7 +70,7 @@ def parse_horarios(texto: str | None, variavel: str = "COLETA_HORARIOS") -> list
     if texto is None or not texto.strip():
         raise AgendaInvalida(f"{variavel} vazio: informe horarios HH:MM, ex.: 06:00,18:00 (valor: {texto!r})")
     horarios: set[time] = set()
-    for parte in texto.split(","):
+    for parte in _SEPARADOR.split(texto.strip()):
         item = parte.strip()
         m = _RGX_HORARIO.fullmatch(item)
         if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
@@ -76,10 +81,26 @@ def parse_horarios(texto: str | None, variavel: str = "COLETA_HORARIOS") -> list
     return sorted(horarios)
 
 
+def _alias_ou_canonica(env: Mapping[str, str], alias: str, canonica: str, bruto_alias, bruto_canonica):
+    """Devolve (nome, valor): o alias vence a canonica (loga INFO se ambos existem e diferem)."""
+    if bruto_alias is not None and bruto_alias.strip():
+        if bruto_canonica is not None and bruto_canonica.strip() and bruto_canonica.strip() != bruto_alias.strip():
+            logger.info("%s=%r vence %s=%r.", alias, bruto_alias, canonica, bruto_canonica)
+        return alias, bruto_alias
+    return canonica, bruto_canonica
+
+
 def carregar_agenda(env: Mapping[str, str]) -> Agenda:
     """Monta a Agenda a partir das variaveis de ambiente; AgendaInvalida se algo estiver errado."""
-    dias = parse_dias(env.get("COLETA_DIAS"))
-    horarios = parse_horarios(env.get("COLETA_HORARIOS"))
+    nome_dias, bruto_dias = _alias_ou_canonica(env, "DIAS", "COLETA_DIAS", env.get("DIAS"), env.get("COLETA_DIAS"))
+    if bruto_dias is None or not bruto_dias.strip() or bruto_dias.strip().lower() in TODOS_OS_DIAS:
+        dias: list[int] = []  # vazio = todos os dias
+    else:
+        dias = parse_dias(bruto_dias, nome_dias)
+    nome_hora, bruto_hora = _alias_ou_canonica(
+        env, "HORA", "COLETA_HORARIOS", env.get("HORA"), env.get("COLETA_HORARIOS")
+    )
+    horarios = parse_horarios(bruto_hora, nome_hora)
 
     nome_tz = (env.get("COLETA_TZ") or "").strip() or TZ_PADRAO
     try:
@@ -118,7 +139,8 @@ def _instante(tz: ZoneInfo, ano: int, mes: int, dia: int, hora: time) -> datetim
 
 
 def _candidatos_do_mes(agenda: Agenda, ano: int, mes: int) -> list[datetime]:
-    dias = sorted({dia_efetivo(ano, mes, d) for d in agenda.dias})
+    ultimo = calendar.monthrange(ano, mes)[1]
+    dias = sorted({dia_efetivo(ano, mes, d) for d in agenda.dias}) if agenda.dias else list(range(1, ultimo + 1))
     unicos = {}
     for dia in dias:
         for hora in agenda.horarios:

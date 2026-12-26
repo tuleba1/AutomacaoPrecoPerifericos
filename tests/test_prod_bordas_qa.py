@@ -439,7 +439,7 @@ class SigtermTests(unittest.TestCase):
         coleta = MagicMock(return_value=0)
         guarda = MagicMock()
         resultado = {}
-        env = {"COLETA_DIAS": "10", "COLETA_HORARIOS": "06:00"}
+        env = {"SITE": "kabum", "COLETA_DIAS": "10", "COLETA_HORARIOS": "06:00"}
 
         def alvo():
             try:
@@ -470,7 +470,7 @@ class SigtermTests(unittest.TestCase):
 
 
 class CliBordasTests(unittest.TestCase):
-    ENV = {"COLETA_DIAS": "1", "COLETA_HORARIOS": "06:00"}
+    ENV = {"SITE": "kabum", "COLETA_DIAS": "1", "COLETA_HORARIOS": "06:00"}
 
     def rodar(self, argv, env):
         saida, erro = io.StringIO(), io.StringIO()
@@ -933,7 +933,7 @@ def tentar(nome):
     except BaseException as e:  # noqa
         resultado["falhas"].append(f"{nome}: {type(e).__name__}: {e}")
 tentar("app.scrapers.site_factory")          # primeiro, como no runtime (ele ajusta o sys.path)
-for nome in ("api.main", "coletor.__main__", "coletor.coleta", "coletor.agendador", "preparar_banco",
+for nome in ("api.main", "coletor.__main__", "coletor.coleta", "coletor.agendador", "coletor.lojas", "preparar_banco",
              "executar_todas_lojas", "inserir_sites", "migrar_historico_precos"):
     tentar(nome)
 import app
@@ -1013,6 +1013,7 @@ class EnvProdCoberturaTests(unittest.TestCase):
     OPCIONAIS = {
         "ENV_FILE": "seletor do arquivo de variaveis fora do Docker (config/arquivo_env.py); no container nao e lido",
         "APP_CONTEXTO": "definida pelo Dockerfile (ENV), nao pelo usuario",
+        "COLETOR_COM_NAVEGADOR": "definida pelo Dockerfile (ENV) conforme o target; trava a Terabyte na imagem leve",
         "DATABASE_URL": "alternativa a DB_*; o guard valida o banco efetivo de qualquer forma",
         "PRODUCT_NAME": "legado/CLI do run_scraper (nao usado pelo coletor)",
         "TEMPLATE_PRODUTO": "legado/CLI do run_scraper (nao usado pelo coletor)",
