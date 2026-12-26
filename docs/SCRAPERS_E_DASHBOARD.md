@@ -8,7 +8,7 @@ Documentação do trabalho de 19/12/2026: o que foi construído, como rodar, com
 
 | Peça | O que faz | Onde fica |
 |---|---|---|
-| Scrapers | Coletam produtos e preços das categorias de `tipos_produto` (periféricos, hardware e monitores) na Pichau, Kabum e Terabyte | `app/scrapers/` |
+| Scrapers | Coletam produtos e preços das categorias de `tipos_produto` (periféricos, hardware, monitores e notebooks) na Pichau, Kabum e Terabyte | `app/scrapers/` |
 | Validação | Descarta itens com preço, nome ou URL inválidos antes de gravar | `app/scrapers/validacao.py` |
 | Persistência | Grava cada coleta em `pesquisa_preco` (histórico) e registra a execução em `execucao_scraper` | `app/scrapers/base/execucao.py`, `database/repositories/scraper_repository.py` |
 | Scripts de DEV | Migração do schema, cadastro das lojas e coleta de todas as lojas | `tools/` |
@@ -79,6 +79,7 @@ Só o tipo canônico é coletado e gravado; sinônimos (plural, "fone", "cpu"...
 | perifericos | mouse (mouses), teclado, headset (fone, fones, fone-de-ouvido, headsets), mousepad (mousepads), microfone, webcam, caixa-de-som (caixa de som, caixa, som), acessorios (acessórios, acessorio) |
 | hardware | processador (cpu), placa-mae, memoria (ram), placa-de-video (gpu), hd (hdd), ssd, fonte (psu), gabinete (case) |
 | monitores | monitores-gamer (monitor, monitores) |
+| notebooks | notebook (notebooks, laptop, laptops) |
 
 **Caminhos por loja** (`app/scrapers/<loja>/caminhos.py`; `-` = `None` = não confirmado, a loja pula a categoria). Verificados em 20/12/2026 por GET de leitura da 1ª página (HTTP 200 e nomes coerentes com a categoria):
 
@@ -101,8 +102,38 @@ Só o tipo canônico é coletado e gravado; sinônimos (plural, "fone", "cpu"...
 | fonte | `/hardware/fonte` | `/hardware/fontes` | `/fontes` |
 | gabinete | `/hardware/gabinete` | `/perifericos/gabinetes` | `/gabinetes` |
 | monitores-gamer | `/monitores` | `/computadores/monitores` | `/monitores` |
+| notebook | `/notebooks` | `/computadores/notebooks` | `/notebooks` |
 
-Observações: na Terabyte, caminhos inexistentes redirecionam para uma página genérica (`/`, `/hardware`, `/perifericos`) com HTTP 200, por isso `mousepad` e `hd` ficam sem caminho; a listagem `/monitores` traz alguns itens que não são monitor (TV, lightbar). Na Kabum, `/hardware/ssd-2-5` é a categoria pai dos SSD (subcategorias `ssd-sata`, `ssd-m-2-sata`, `ssd-pcie-nvme` e `ssd-externo-portatil`); a 1ª página já traz SATA 2,5", M.2 SATA e NVMe (48 de 100 itens são M.2/NVMe), então M.2 está coberto. Na Pichau, `hd` usa a lista `hard-disk-e-ssd`, que na prática só tem HDs (145 HD e 1 SSHD). Os templates por grupo (`perifericos`, `hardware`, `monitores`) existem nas três lojas e só diferem pelo nome; o caminho vem sempre da tabela.
+Notebooks (22/12/2026): os três caminhos foram **validados na prática** com `tools/validar_caminho_categoria.py` (Kabum e Pichau por `requests`; Terabyte por Playwright em modo headless, sem ser barrada). A 1ª página de cada loja manteve a mesma URL final e trouxe itens "Notebook ...":
+
+| Loja | Caminho principal | Produtos na 1ª página | Nomes aprovados | Observação |
+|---|---|---|---|---|
+| Kabum | `/computadores/notebooks` | 99 | 84% | Rejeitados: fonte, bateria, conector DC jack |
+| Pichau | `/notebooks` | 28 com preço (194 cards; o resto esgotado) | 32% | Página mistura notebooks, bases, carregadores e tablets: **o filtro do scraper é essencial**. `/notebooks/notebooks` é 100% notebook, mas deixa de fora os gamer (`/notebooks/notebook-gamer`) |
+| Terabyte | `/notebooks` | 6 com preço (23 cards; 17 esgotados) | 83% | Rejeitado: tablet |
+
+A Pichau serve os cards no HTML (SSR) e a Kabum expõe o `__NEXT_DATA__` com a mesma estrutura nas buscas; a Terabyte renderiza os cards `.product-item` no navegador.
+
+**Checagem da URL final.** Depois de cada acesso, os templates comparam só o *path* da URL final com o pedido (sem query string, barra final ou caixa). Se diferir (ex.: a Terabyte manda slug inválido para `/` com HTTP 200), levantam `ValueError` ("Redirecionado para pagina diferente da pedida"). Conferido nas coletas existentes: as 17 categorias da Kabum e as 18 da Pichau mantêm a mesma URL final, e 6 amostras da Terabyte (mouse, processador, monitores-gamer, fonte, ssd, memoria) também (nenhuma quebra). A única exceção legítima é a busca da Kabum (`/busca/notebook` redireciona para `/computadores/notebooks?search-term=notebook`), em que o path final só é aceito se começar com `/busca/` (ou `/search/`) ou for igual ao path da categoria principal da loja (`/computadores/notebooks`); redirecionamento para `/` ou outra categoria falha.
+
+**Alternativas e fallback.** Cada `caminhos.py` mantém `CAMINHOS` (principal) e ganhou `ALTERNATIVAS` (tupla de caminhos de busca) e `caminhos_candidatos(canonico)` (principal + alternativas, sem `None` e sem duplicatas). Para `notebook`: Pichau `/search?q=notebook`, Kabum `/busca/notebook` e Terabyte `/busca?str=notebook` (as três testadas e aprovadas). O laço fica em `app/scrapers/base/fallback_caminhos.py` e é usado pelos templates em `pesquisar_produto`:
+- passa ao próximo candidato em HTTP 404, zero cards ou URL final diferente;
+- também passa ao próximo candidato quando o principal traz cards, mas nenhum nome pertence à categoria (categorias com filtro e com alternativas), com o motivo "nenhum item da categoria";
+- bloqueio (403/429/503 ou Cloudflare persistente) **não** aciona o fallback: o erro sobe, para não enganar o circuit breaker;
+- registra `caminho_usado` (e `usou_alternativa`); se todos falharem, levanta `ValueError` listando as tentativas;
+- quando o caminho usado é uma alternativa (busca), `extrair_produtos` aplica obrigatoriamente `nome_pertence_a_categoria` e descarta os acessórios (a busca traz "Memória Para Notebook", "Monitor Portátil", "Tablet"), mesmo que a categoria não esteja em `CATEGORIAS_COM_FILTRO_SCRAPER`.
+
+**Validador.** Sem banco e sem `.env`:
+
+```
+.\.venv\Scripts\python.exe tools\validar_caminho_categoria.py --lojas kabum pichau terabyte
+```
+
+Opções: `--lojas`, `--categorias` (padrão `notebook`), `--max-paginas` (padrão 1), `--limiar` (padrão 0,7) e `--json`. Testa o principal e cada alternativa (um navegador novo por candidato na Terabyte, pois a Cloudflare desafia a 2ª navegação da sessão). Um candidato é aprovado se o path final for igual ao pedido, houver ao menos 5 produtos e pelo menos 70% dos nomes passarem no filtro. Sai com código 1 se alguma loja ficar sem candidato aprovado. Se a Terabyte for barrada no modo headless, tente `$env:SCRAPER_HEADLESS="false"`.
+
+**Decisão sobre o filtro.** `notebook` entrou em `CATEGORIAS_COM_FILTRO_SCRAPER` (e, por consequência, em `CATEGORIAS_COM_FILTRO_LISTAGEM`): numa amostra real de 307 nomes (Kabum, Pichau e Terabyte, categorias e buscas), os 120 rejeitados eram todos acessórios, memórias, tablets ou monitores portáteis, e nenhum notebook verdadeiro foi descartado. Ajustes da regra: "base" e "fonte" são aceitas quando o nome já começa por notebook (podem ser especificação) e continuam proibidas na regra secundária ("Base para Notebook Cooler", "Fonte para Notebook Dell"); "Galaxy Book" passou a valer como notebook ("Capa para Galaxy Book4" e "Galaxy Buds" seguem rejeitados); nome que *começa* por memória, tablet, SSD, HD, monitor, estação ou caneta não é notebook ("Memória Notebook Hiksemi"). Acessórios de notebook (suporte, base, cooler, carregador, fonte, bateria, mochila, capa, bolsa, maleta, sleeve, película, adaptador, cabo, dock) são rejeitados por nome; "teclado" e "tela" não entram, pois aparecem nas specs de notebooks reais. Risco conhecido: notebook cujo nome não cita "notebook" nem a marca de linha conhecida (ex.: só "Dell Inspiron 15") seria descartado; reavalie com o validador se aparecer.
+
+Observações: na Terabyte, caminhos inexistentes redirecionam para uma página genérica (`/`, `/hardware`, `/perifericos`) com HTTP 200, por isso `mousepad` e `hd` ficam sem caminho; a listagem `/monitores` traz alguns itens que não são monitor (TV, lightbar). Na Kabum, `/hardware/ssd-2-5` é a categoria pai dos SSD (subcategorias `ssd-sata`, `ssd-m-2-sata`, `ssd-pcie-nvme` e `ssd-externo-portatil`); a 1ª página já traz SATA 2,5", M.2 SATA e NVMe (48 de 100 itens são M.2/NVMe), então M.2 está coberto. Na Pichau, `hd` usa a lista `hard-disk-e-ssd`, que na prática só tem HDs (145 HD e 1 SSHD). Os templates por grupo (`perifericos`, `hardware`, `monitores`, `notebooks`) existem nas três lojas e só diferem pelo nome; o caminho vem sempre da tabela.
 
 Para incluir outra categoria, adicione uma entrada no dicionário `CAMINHOS_CATEGORIA` do template da loja.
 
@@ -113,8 +144,8 @@ Outros ajustes:
 ### 2.3 Validação dos dados (`validacao.py`)
 
 **Itens fora do tipo** (`app/scrapers/relevancia.py`, fonte única, só stdlib): o nome normalizado precisa começar pelo tipo da categoria (ex.: monitor, processador). Se não começar, uma regra secundária aceita o nome quando a palavra do tipo aparece nas 3 primeiras palavras (em qualquer posição para monitor e processador) e o nome não tem palavra de acessório (case, adaptador, suporte, para, cooler, kit, combo, TV, lightbar etc.; "kit" é liberado em memória). Exemplos aceitos: "Samsung SSD Sata 870 Evo", "Samsung Odyssey G5 Monitor", "AMD Ryzen 5 5600 Processador", "Módulo de Memória 8GB". A mesma regra é usada em dois lugares:
-- **Scraper:** descarta com o motivo `fora_da_categoria`, só nas categorias de `CATEGORIAS_COM_FILTRO_SCRAPER`: processador, placa-mae, memoria (aceita "Kit 2 Memória..."), placa-de-video, fonte, gabinete e monitores-gamer. Foram as que, numa amostra real do banco DEV e das fixtures, não tiveram nenhum falso negativo.
-- **API, listagem (`/api/produtos`):** esconde itens fora do tipo só nas categorias de `CATEGORIAS_COM_FILTRO_LISTAGEM` (as 7 do scraper mais mouse, mousepad, webcam, caixa-de-som e microfone, sem falso negativo na amostra). As demais (teclado, headset, hd, ssd...) não são filtradas, para não esconder produtos reais como "Samsung SSD...". `incluir_fora_do_tipo=true` traz tudo de volta.
+- **Scraper:** descarta com o motivo `fora_da_categoria`, só nas categorias de `CATEGORIAS_COM_FILTRO_SCRAPER`: processador, placa-mae, memoria (aceita "Kit 2 Memória..."), placa-de-video, fonte, gabinete, monitores-gamer e notebook. Foram as que, numa amostra real do banco DEV e das fixtures, não tiveram nenhum falso negativo.
+- **API, listagem (`/api/produtos`):** esconde itens fora do tipo só nas categorias de `CATEGORIAS_COM_FILTRO_LISTAGEM` (as 8 do scraper mais mouse, mousepad, webcam, caixa-de-som e microfone, sem falso negativo na amostra). As demais (teclado, headset, hd, ssd...) não são filtradas, para não esconder produtos reais como "Samsung SSD...". `incluir_fora_do_tipo=true` traz tudo de volta.
 - **API, ranking (`/api/menores-precos`):** usa as regras de todas as categorias.
 - Mouse, teclado, headset, hd, ssd e outras não entram no filtro do scraper, porque há nomes que começam pela marca ("Samsung SSD...", "Alienware ... Headset").
 - Ordem dos motivos por produto: campos inválidos e preço, URL, `preco_original_menor`, `fora_da_categoria` e por último `duplicado`. Se mais de 80% de uma coleta cair em `fora_da_categoria`, o log avisa (caminho da loja provavelmente errado).
@@ -241,7 +272,7 @@ Todas as lojas e todos os tipos ativos de `public.tipos_produto` (normalizados p
 .\.venv\Scripts\python.exe tools\executar_todas_lojas.py
 ```
 
-Só algumas lojas ou categorias (aceita canônicos, aliases e grupos `perifericos`, `hardware`, `monitores` ou `todas`):
+Só algumas lojas ou categorias (aceita canônicos, aliases e grupos `perifericos`, `hardware`, `monitores`, `notebooks` ou `todas`):
 
 ```powershell
 .\.venv\Scripts\python.exe tools\executar_todas_lojas.py --lojas kabum terabyte --categorias mouse hardware
@@ -345,7 +376,7 @@ Base: `http://127.0.0.1:8000`. Todas as rotas são `GET` e respondem em JSON. Pa
 **Regras gerais**
 - Um preço é "atual" se foi coletado nos últimos `PRECO_VALIDADE_DIAS` dias (padrão: 7). Preços mais antigos ficam marcados como `desatualizado` e não entram na disputa de menor preço.
 - Os produtos de lojas diferentes são agrupados pelo **nome normalizado e a marca**: sem acento, em minúsculas e sem pontuação. Nomes muito diferentes entre lojas não se juntam.
-- As categorias são canônicas (`mouse`, `headset`, `placa-mae`, `monitores-gamer`...; ver seção 2.2) e pertencem a um grupo: `perifericos`, `hardware` ou `monitores`. Aliases e valores legados de `tipos_produto` (`fone`, `caixa de som`, `acessórios`) caem no canônico.
+- As categorias são canônicas (`mouse`, `headset`, `placa-mae`, `monitores-gamer`...; ver seção 2.2) e pertencem a um grupo: `perifericos`, `hardware`, `monitores` ou `notebooks`. Aliases e valores legados de `tipos_produto` (`fone`, `caixa de som`, `acessórios`) caem no canônico.
 
 ### `GET /api/kpis`
 Indicadores do topo do dashboard.
@@ -369,7 +400,7 @@ Lista os produtos agrupados, com o preço de cada loja.
 | `q` | texto (até 100) | — | Busca no nome e na marca; todos os termos precisam aparecer |
 | `loja` | texto | — | `Pichau`, `Kabum` ou `Terabyte` |
 | `categoria` | texto | — | Canônico ou alias (ex.: `mouse`, `ssd`, `cpu`) |
-| `grupo` | texto | — | `perifericos`, `hardware` ou `monitores` (outro valor: 422) |
+| `grupo` | texto | — | `perifericos`, `hardware`, `monitores` ou `notebooks` (outro valor: 422) |
 | `ordem` | enum | `menor_preco` | `menor_preco`, `maior_preco`, `nome`, `economia` ou `lojas` |
 | `incluir_antigos` | bool | `false` | Inclui preços fora da validade |
 | `incluir_fora_do_tipo` | bool | `false` | Inclui itens cujo nome não combina com a categoria (acessórios, TV, combos) |
@@ -428,7 +459,7 @@ Ranking dos produtos mais baratos por categoria, só com preços atuais; o nome 
 | Parâmetro | Padrão | Descrição |
 |---|---|---|
 | `categoria` | todas | Canônico ou alias |
-| `grupo` | todos | `perifericos`, `hardware` ou `monitores` (outro valor: 422) |
+| `grupo` | todos | `perifericos`, `hardware`, `monitores` ou `notebooks` (outro valor: 422) |
 | `limite` | 5 | Itens por categoria (1 a 50) |
 
 ```json
@@ -509,8 +540,8 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
   - depende de passar pelo Cloudflare e pode ser bloqueada em outro dia; a falha fica registrada e as outras lojas seguem;
   - só coleta a primeira carga de cada categoria.
 - **Pichau:** o campo `disponivel` não é preenchido e `preco_original` fica vazio.
-- **Acessórios:** suportes, adesivos e itens parecidos aparecem nas listagens das lojas. O scraper descarta os de 7 categorias (seção 2.3); nas demais, a listagem da API esconde os de mouse, mousepad, webcam, caixa-de-som e microfone (por nome), e `incluir_fora_do_tipo=true` os mostra.
-- **Cobertura por loja:** categorias sem caminho confirmado (tabela da seção 2.2) são puladas. As páginas novas de hardware e monitores ainda não tiveram uma coleta real gravada; os caminhos foram validados só por leitura da 1ª página. Volume maior pode exigir `--max-paginas`.
+- **Acessórios:** suportes, adesivos e itens parecidos aparecem nas listagens das lojas. O scraper descarta os de 8 categorias, incluindo `notebook` (seção 2.3); nas demais, a listagem da API esconde os de mouse, mousepad, webcam, caixa-de-som e microfone (por nome), e `incluir_fora_do_tipo=true` os mostra.
+- **Cobertura por loja:** categorias sem caminho confirmado (tabela da seção 2.2) são puladas. As páginas novas de hardware, monitores e notebooks ainda não tiveram uma coleta real gravada; os caminhos foram validados só por leitura da 1ª página. Volume maior pode exigir `--max-paginas`.
 - **Banco:** os aliases continuam existindo em `tipos_produto`, mas só o canônico recebe dados novos; dados antigos gravados em aliases seguem aparecendo no dashboard pelo mapeamento.
 - **Dashboard:** o botão "Atualizar" não atualiza as contagens dos filtros. Cliques rápidos em dois produtos podem mostrar o histórico errado no painel.
 
@@ -682,3 +713,5 @@ A porta 8000 só é publicada em `127.0.0.1` do servidor e `/docs` fica desligad
 5. **Smoke test:** no console do `coletor-kabum`, rode `python -m coletor --agora --lojas kabum --categorias mouse --max-paginas 1`. Ele **grava dados reais** no banco de PROD.
 6. **Mudar os horários:** edite `HORA`/`DIAS` no `docker-compose.yml` do repositório, faça commit/push na `Main` e use **Pull and redeploy** na stack (ou edite o compose diretamente no editor da stack).
 7. **Verificar:** em *Containers > coletor-<loja> > Logs*, o coletor loga as próximas coletas ao iniciar (`Proximas 5 coletas`) e `Aguardando proxima coleta`.
+
+**Nota de deploy (notebooks):** publique o código (imagens api/coletor) e depois rode `tools/preparar_banco.py` em PROD (`--simular`, depois `--confirmar-banco NOME`) para cadastrar os tipos `notebook`, `notebooks` e `laptop` com `categoria_template=notebooks`. Sem isso o coletor não enxerga a categoria.
