@@ -1,56 +1,107 @@
-# PROD: coletor agendado + API/dashboard. O PostgreSQL de PROD fica FORA deste compose
-# (configure DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD em .env.prod).
-# DEV usa .env.dev; este compose so le .env.prod.
+# PROD: um coletor por loja (imagem e agenda propria) + API/dashboard. O PostgreSQL de PROD fica
+# FORA deste compose (configure DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD em .env.prod ou, no
+# Portainer, nas Environment variables da stack).
+# DEV usa .env.dev; este compose so le .env.prod e/ou stack.env (ambos opcionais).
 #
 #   cp .env.prod.example .env.prod      # preencha e NAO commite
 #   docker compose build
-#   docker compose run --rm coletor --mostrar-agenda
+#   docker compose run --rm coletor-kabum --mostrar-agenda
 #   docker compose up -d
+#
+# Agenda por servico (environment):
+#   SITE: loja do servico (kabum | pichau | terabyte)
+#   HORA: horarios HH:MM separados por "|" ou ","  -> SEMPRE entre aspas (YAML 1.1 le 18:00 como numero)
+#   DIAS: dias do mes (1,10,20,ultimo); vazio/ausente = todos os dias
+# environment do compose vence env_file (APP_ENV: prod nao e sobrescrevivel).
+# env_file com `required: false` exige Docker Compose >= 2.24; em versao anterior troque o bloco
+# por `env_file: stack.env` (ou .env.prod).
 #
 # Banco no proprio host (Docker Desktop/Linux): use DB_HOST=host.docker.internal e descomente
 # o bloco `extra_hosts` abaixo (necessario no Linux; no Docker Desktop ja existe).
 
 name: precos-prod
 
+x-coletor-comum: &coletor-comum
+  env_file:
+    - path: .env.prod
+      required: false
+    - path: stack.env
+      required: false
+  volumes:
+    - coletor_cookies:/app/.cache_cookies
+    - coletor_dados:/app/data
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 300s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
 services:
-  coletor:
+  coletor-kabum:
+    <<: *coletor-comum
     build:
       context: .
-      target: coletor
-    image: precos-coletor:prod
-    env_file: .env.prod
+      target: coletor-kabum
+    image: precos-coletor-kabum:prod
     environment:
       APP_ENV: prod
+      SITE: kabum
+      HORA: "13:00|18:00"
+      # DIAS: "1,10,20,ultimo"   # vazio = todos os dias
+      TZ: America/Sao_Paulo
+      COLETA_RELATORIO_DIR: /app/data/relatorios
+    mem_limit: 1g
+
+  coletor-pichau:
+    <<: *coletor-comum
+    build:
+      context: .
+      target: coletor-pichau
+    image: precos-coletor-pichau:prod
+    environment:
+      APP_ENV: prod
+      SITE: pichau
+      HORA: "13:20|18:20"
+      # DIAS: "1,10,20,ultimo"   # vazio = todos os dias
+      TZ: America/Sao_Paulo
+      COLETA_RELATORIO_DIR: /app/data/relatorios
+    mem_limit: 1g
+
+  coletor-terabyte:
+    <<: *coletor-comum
+    build:
+      context: .
+      target: coletor-terabyte
+    image: precos-coletor-terabyte:prod
+    environment:
+      APP_ENV: prod
+      SITE: terabyte
+      HORA: "13:40|18:40"
+      # DIAS: "1,10,20,ultimo"   # vazio = todos os dias
       TZ: America/Sao_Paulo
       SCRAPER_HEADLESS: "true"
       COLETA_RELATORIO_DIR: /app/data/relatorios
-    volumes:
-      - coletor_cookies:/app/.cache_cookies
-      - coletor_dados:/app/data
-    restart: unless-stopped
-    init: true
     shm_size: 1gb
-    stop_grace_period: 300s
     mem_limit: 2g
     # Alternativa ao SCRAPER_NO_SANDBOX=true se o Chromium nao iniciar: o perfil seccomp recomendado
     # pela Playwright (https://playwright.dev/python/docs/docker). Baixe seccomp_profile.json do
     # repositorio da Playwright, coloque ao lado deste arquivo e descomente:
     # security_opt:
     #   - seccomp=./seccomp_profile.json
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
-    # extra_hosts:
-    #   - "host.docker.internal:host-gateway"
 
   api:
     build:
       context: .
       target: api
     image: precos-api:prod
-    env_file: .env.prod
+    env_file:
+      - path: .env.prod
+        required: false
+      - path: stack.env
+        required: false
     environment:
       APP_ENV: prod
       API_DOCS: "false"

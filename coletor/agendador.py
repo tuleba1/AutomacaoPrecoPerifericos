@@ -28,7 +28,7 @@ def logar_agenda(agenda: Agenda, agora: datetime, n: int = 5) -> None:
         logger.info("  - %s", _fmt(momento))
 
 
-def executar_uma_coleta(coleta: Callable[[], int], lock: LockColeta, parar=None) -> int | None:
+def executar_uma_coleta(coleta: Callable[[], int], lock: LockColeta, parar=None, lojas: str = "") -> int | None:
     """Roda a coleta sob o lock. Retorna o codigo, ou None se o lock estava ocupado ou houve excecao.
 
     Falha ao adquirir o lock (ex.: banco fora do ar) e logada e o disparo e pulado: o agendador
@@ -40,7 +40,9 @@ def executar_uma_coleta(coleta: Callable[[], int], lock: LockColeta, parar=None)
         logger.exception("Nao foi possivel adquirir o lock (banco indisponivel?); disparo pulado, seguindo para o proximo.")
         return None
     if not obtido:
-        logger.warning("Outra coleta esta em andamento (lock ocupado); esta execucao foi pulada.")
+        logger.warning(
+            "Outra coleta da loja %s esta em andamento (lock ocupado); esta execucao foi pulada.", lojas or "(todas)"
+        )
         return None
     try:
         codigo = coleta()
@@ -66,6 +68,7 @@ def executar_loop(
     esperar: Callable[[float], bool],
     parar,
     guarda: Callable[[], object] | None = None,
+    lojas: str = "",
 ) -> None:
     """Executa ate 'parar' ser acionado.
 
@@ -97,7 +100,7 @@ def executar_loop(
         if guarda is not None:
             guarda()
         logger.info("Iniciando coleta (previsto %s).", _fmt(previsto))
-        executar_uma_coleta(coleta, lock, parar)
+        executar_uma_coleta(coleta, lock, parar, lojas)
         for pulado in disparos_pulados(agenda, previsto, relogio()):
             logger.warning(
                 "Horario %s pulado: coleta anterior ainda em andamento (sem recuperacao).", _fmt(pulado)

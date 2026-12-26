@@ -42,3 +42,6 @@ tests/evidencias/
 
 # Dados de execucao locais (relatorios do coletor em Docker)
 data/
+
+# Gerado pelo Portainer (stack.env), contem segredos
+stack.env

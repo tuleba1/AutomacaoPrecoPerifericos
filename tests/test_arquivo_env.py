@@ -6,6 +6,7 @@ Tudo em diretorio temporario, com env/raiz passados por parametro: nunca toca em
 import ast
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -406,7 +407,10 @@ class EstaticosTests(unittest.TestCase):
         usos = [l.strip() for l in texto.splitlines() if l.strip().startswith("env_file")]
         self.assertTrue(usos)
         for uso in usos:
-            self.assertEqual(uso.replace(" ", ""), "env_file:.env.prod")
+            self.assertEqual(uso.replace(" ", ""), "env_file:")
+        arquivos = re.findall(r"path:\s*(\S+)", texto)
+        self.assertTrue(arquivos)
+        self.assertEqual(set(arquivos), {".env.prod", "stack.env"})
         sem_comentarios = "\n".join(l for l in texto.splitlines() if not l.lstrip().startswith("#"))
         self.assertNotIn(".env.dev", sem_comentarios)
 
@@ -430,6 +434,14 @@ class EstaticosTests(unittest.TestCase):
             with self.subTest(nome=nome):
                 res = subprocess.run(["git", "check-ignore", "-q", nome], cwd=RAIZ, timeout=30)
                 self.assertEqual(res.returncode, 1, f"{nome} nao pode estar ignorado")
+
+    def test_stack_env_do_portainer_e_ignorado(self):
+        for nome in (".dockerignore", ".gitignore"):
+            with self.subTest(nome=nome):
+                linhas = [l.strip() for l in (RAIZ / nome).read_text(encoding="utf-8").splitlines()]
+                self.assertIn("stack.env", linhas)
+        res = subprocess.run(["git", "check-ignore", "-q", "stack.env"], cwd=RAIZ, timeout=30)
+        self.assertEqual(res.returncode, 0, "stack.env deveria estar ignorado pelo git")
 
     def test_env_dev_e_env_prod_nao_versionados(self):
         rastreados = subprocess.run(["git", "ls-files", ".env", ".env.dev", ".env.prod", ".env.*"],

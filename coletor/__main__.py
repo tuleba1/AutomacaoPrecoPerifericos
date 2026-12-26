@@ -1,6 +1,6 @@
 """Ponto de entrada do coletor.
 
-  python -m coletor                    agendado (dias/horarios de COLETA_DIAS / COLETA_HORARIOS)
+  python -m coletor                    agendado (SITE, HORA e DIAS; ou COLETA_LOJAS, COLETA_HORARIOS e COLETA_DIAS)
   python -m coletor --mostrar-agenda   valida a agenda e lista os proximos disparos (nao toca no banco)
   python -m coletor --agora            uma coleta imediata (codigo 75 se outra coleta estiver rodando)
   python -m coletor --agora --lojas kabum --categorias mouse --max-paginas 1
@@ -21,7 +21,8 @@ from config.ambiente import AmbienteInvalido, ambiente_atual, exigir_contexto_do
 from coletor import agendador
 from coletor.agenda import AgendaInvalida, carregar_agenda, proximos_disparos
 from coletor.coleta import carregar_coleta, opcoes_do_env
-from coletor.lock import LockAdvisoryPostgres, engine_dedicado
+from coletor.lock import LockAdvisoryPostgres, chave_da_loja, engine_dedicado
+from coletor.lojas import LOJAS_COM_NAVEGADOR, LOJAS_CONHECIDAS, loja_do_env
 
 CODIGO_CONFIG = 2
 CODIGO_COLETA = 1
@@ -74,10 +75,19 @@ def _preparar_validando(env, args=None, deve_parar=None):
         raise ErroConfiguracao(str(erro)) from erro
 
 
+def _lojas_do_env(env: Mapping[str, str]):
+    try:
+        return loja_do_env(env)
+    except ValueError as erro:
+        raise ErroConfiguracao(str(erro)) from erro
+
+
 def mostrar_agenda(env: Mapping[str, str], agora: datetime | None = None) -> int:
     agenda = carregar_agenda(env)
+    lojas = _lojas_do_env(env)
     agora = agora or datetime.now(agenda.tz)
-    dias = ", ".join("ultimo" if d < 0 else str(d) for d in agenda.dias)
+    dias = ", ".join("ultimo" if d < 0 else str(d) for d in agenda.dias) if agenda.dias else "todos os dias"
+    print(f"Loja        : {', '.join(lojas) if lojas else 'nao definida'}")
     horarios = ", ".join(h.strftime("%H:%M") for h in agenda.horarios)
     print(f"Dias do mes : {dias}")
     print(f"Horarios    : {horarios}")
@@ -113,6 +123,15 @@ def _preparar_coleta(env: Mapping[str, str], args: argparse.Namespace | None = N
             opcoes["categorias"] = modulo.resolver_categorias(args.categorias)
         max_paginas = args.max_paginas
 
+    lojas = tuple(opcoes["lojas"])
+    if (env.get("COLETOR_COM_NAVEGADOR") or "").strip().lower() == "false":
+        exigem = sorted(l for l in lojas if l in LOJAS_COM_NAVEGADOR)
+        if exigem:
+            raise ValueError(
+                f"a loja {', '.join(exigem)} exige navegador; use a imagem coletor-{exigem[0]} "
+                "(esta imagem nao tem Chromium)"
+            )
+
     def coleta() -> int:
         extras = {"deve_parar": deve_parar} if deve_parar is not None else {}
         _, codigo = modulo.executar_coleta(banco=banco, max_paginas=max_paginas, **opcoes, **extras)
@@ -120,7 +139,21 @@ def _preparar_coleta(env: Mapping[str, str], args: argparse.Namespace | None = N
 
     from database.connection import engine
 
-    return coleta, LockAdvisoryPostgres(engine_dedicado(engine)), exigir_alvo_coleta
+    return (
+        coleta,
+        LockAdvisoryPostgres(engine_dedicado(engine), chaves=[chave_da_loja(l) for l in sorted(lojas)]),
+        exigir_alvo_coleta,
+    )
+
+
+def _rotulo_lojas(env: Mapping[str, str], args: argparse.Namespace | None = None) -> str:
+    if args is not None and args.lojas:
+        return ", ".join(args.lojas)
+    try:
+        lojas = loja_do_env(env)
+    except ValueError:
+        lojas = None
+    return ", ".join(lojas) if lojas else ", ".join(LOJAS_CONHECIDAS)
 
 
 def executar_agora(env: Mapping[str, str], args: argparse.Namespace) -> int:
@@ -134,7 +167,7 @@ def executar_agora(env: Mapping[str, str], args: argparse.Namespace) -> int:
         print(f"ERRO: nao foi possivel conectar ao banco para adquirir o lock ({type(erro).__name__}).", file=sys.stderr)
         return CODIGO_COLETA
     if not obtido:
-        logger.error("Outra coleta esta em andamento (lock ocupado).")
+        logger.error("Outra coleta da loja %s esta em andamento (lock ocupado).", _rotulo_lojas(env, args))
         return CODIGO_LOCK_OCUPADO
     try:
         return coleta()
@@ -148,6 +181,8 @@ def executar_agora(env: Mapping[str, str], args: argparse.Namespace) -> int:
 
 def executar_agendado(env: Mapping[str, str]) -> int:
     agenda = carregar_agenda(env)
+    if _lojas_do_env(env) is None:
+        raise ErroConfiguracao(f"nenhuma loja definida: defina SITE ({'|'.join(sorted(LOJAS_CONHECIDAS))})")
     parar = threading.Event()
     coleta, lock, guarda = _preparar_validando(env, None, parar.is_set)
 
@@ -157,13 +192,14 @@ def executar_agendado(env: Mapping[str, str]) -> int:
 
     signal.signal(signal.SIGTERM, _sinal)
     signal.signal(signal.SIGINT, _sinal)
-    logger.info("Coletor iniciado (APP_ENV=%s).", ambiente_atual(env))
+    logger.info("Coletor iniciado (APP_ENV=%s, loja=%s).", ambiente_atual(env), _rotulo_lojas(env))
     agendador.executar_loop(
         agenda, coleta, lock,
         relogio=lambda: datetime.now(agenda.tz),
         esperar=parar.wait,
         parar=parar,
         guarda=guarda,
+        lojas=_rotulo_lojas(env),
     )
     return 0
 
