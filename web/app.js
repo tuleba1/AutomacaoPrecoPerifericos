@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const dataHora = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
-const ROTULO_GRUPO = { perifericos: "Periféricos", hardware: "Hardware", monitores: "Monitores" };
+const ROTULO_GRUPO = { perifericos: "Periféricos", hardware: "Hardware", monitores: "Monitores", notebooks: "Notebooks" };
 const rotuloCategoria = (c) => { const t = String(c).replace(/-/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
 const CORES = { Pichau: "#9b5cff", Kabum: "#ff8a3d", Terabyte: "#3dd6ff" };
 const CORES_EXTRA = ["#37d67a", "#ffd24d", "#ff5d73", "#5b8cff"];

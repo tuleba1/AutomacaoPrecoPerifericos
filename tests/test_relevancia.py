@@ -102,7 +102,7 @@ class RelevanciaTests(unittest.TestCase):
     def test_filtro_scraper_so_categorias_seguras(self):
         self.assertEqual(
             CATEGORIAS_COM_FILTRO_SCRAPER,
-            {"processador", "placa-mae", "memoria", "placa-de-video", "fonte", "gabinete", "monitores-gamer"},
+            {"processador", "placa-mae", "memoria", "placa-de-video", "fonte", "gabinete", "monitores-gamer", "notebook"},
         )
 
     def test_fixtures_sem_falso_negativo(self):

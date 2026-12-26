@@ -39,11 +39,13 @@ TABELA = {
     "fonte": ["fontes", "psu"],
     "gabinete": ["gabinetes", "case"],
     "monitores-gamer": ["monitor", "monitores"],
+    "notebook": ["notebooks", "laptop", "laptops"],
 }
 GRUPO_ESPERADO = {
     "perifericos": ["mouse", "teclado", "headset", "mousepad", "microfone", "webcam", "caixa-de-som", "acessorios"],
     "hardware": ["processador", "placa-mae", "memoria", "placa-de-video", "hd", "ssd", "fonte", "gabinete"],
     "monitores": ["monitores-gamer"],
+    "notebooks": ["notebook"],
 }
 
 
@@ -187,10 +189,10 @@ class UrlPorLojaTests(unittest.TestCase):
         t = self.templates[(loja, grupo)]
         return t._montar_url_produto(termo) if loja == "pichau" else t._montar_url_categoria(termo)
 
-    def test_factory_3_lojas_x_3_grupos(self):
+    def test_factory_3_lojas_x_4_grupos(self):
         for chave, t in self.templates.items():
             self.assertIsNotNone(t, chave)
-        self.assertEqual(len({type(t) for t in self.templates.values()}), 9)
+        self.assertEqual(len({type(t) for t in self.templates.values()}), 12)
 
     def test_factory_grupo_invalido_e_loja_invalida(self):
         self.assertIsNone(SiteFactory.criar_template_categoria("kabum", "inexistente"))

@@ -20,16 +20,19 @@ CATEGORY_TEMPLATE_CATALOG: dict[str, dict[str, str]] = {
         "perifericos": "scrapers.pichau.templates.perifericos.PichauPerifericosTemplate",
         "hardware": "scrapers.pichau.templates.hardware.PichauHardwareTemplate",
         "monitores": "scrapers.pichau.templates.monitores.PichauMonitoresTemplate",
+        "notebooks": "scrapers.pichau.templates.notebooks.PichauNotebooksTemplate",
     },
     "kabum": {
         "perifericos": "scrapers.kabum.templates.perifericos.KabumPerifericosTemplate",
         "hardware": "scrapers.kabum.templates.hardware.KabumHardwareTemplate",
         "monitores": "scrapers.kabum.templates.monitores.KabumMonitoresTemplate",
+        "notebooks": "scrapers.kabum.templates.notebooks.KabumNotebooksTemplate",
     },
     "terabyte": {
         "perifericos": "scrapers.terabyte.templates.perifericos.TerabytePerifericosTemplate",
         "hardware": "scrapers.terabyte.templates.hardware.TerabyteHardwareTemplate",
         "monitores": "scrapers.terabyte.templates.monitores.TerabyteMonitoresTemplate",
+        "notebooks": "scrapers.terabyte.templates.notebooks.TerabyteNotebooksTemplate",
     },
 }
 

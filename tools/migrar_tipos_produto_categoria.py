@@ -83,6 +83,12 @@ def _atualizar_categorias(session) -> int:
         "monitores-gamer",
     ]
 
+    notebooks = [
+        "notebook",
+        "notebooks",
+        "laptop",
+    ]
+
     update = text(
         """
         UPDATE public.tipos_produto
@@ -96,6 +102,7 @@ def _atualizar_categorias(session) -> int:
         ("perifericos", perifericos),
         ("hardware", hardware),
         ("monitores", monitores),
+        ("notebooks", notebooks),
     ):
         res = session.execute(
             update,
@@ -150,7 +157,7 @@ def main(argv=None) -> int:
     if args.simular:
         print(f"SIMULACAO (banco={banco}): nada sera escrito")
         print("ALTER TABLE public.tipos_produto ADD COLUMN IF NOT EXISTS categoria_template VARCHAR(30);")
-        print("UPDATE tipos_produto SET categoria_template (perifericos | hardware | monitores) por tipo;")
+        print("UPDATE tipos_produto SET categoria_template (perifericos | hardware | monitores | notebooks) por tipo;")
         print("UPDATE tipos_produto SET ativo = FALSE para 'fontes' e 'placas-mae';")
         return 0
     from database.connection import SessionLocal

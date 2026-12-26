@@ -7,7 +7,7 @@ Uso (da raiz do projeto):
 
 - Sem --categorias usa os tipos ativos de public.tipos_produto, normalizados para o canonico
   (aliases como "fone" viram "headset"; "perifericos"/"periferico" nunca sao coletados).
-- --categorias aceita canonicos, aliases ou grupos (perifericos | hardware | monitores | todas).
+- --categorias aceita canonicos, aliases ou grupos (perifericos | hardware | monitores | notebooks | todas).
 - Categoria sem caminho confirmado na loja fica "pulado" (nao e falha e nao grava em execucao_scraper).
 - 3 falhas seguidas de bloqueio (403/429/503/Cloudflare) numa loja pulam o restante dela.
 - Aborta se o alvo nao combinar com APP_ENV (dev: pcprice_Dev; prod: PROD_DB_NAME). Uma loja que falhar nao derruba as outras.
@@ -311,7 +311,7 @@ def _argumentos(argv=None) -> argparse.Namespace:
     parser.add_argument("--lojas", nargs="+", default=list(LOJAS), choices=LOJAS)
     parser.add_argument(
         "--categorias", nargs="+", default=None,
-        help="canonicos, aliases ou grupos (perifericos|hardware|monitores|todas); padrao: tipos ativos do banco",
+        help="canonicos, aliases ou grupos (perifericos|hardware|monitores|notebooks|todas); padrao: tipos ativos do banco",
     )
     parser.add_argument("--listar", action="store_true", help="mostra a matriz canonico x loja e sai")
     parser.add_argument("--dry-run", action="store_true", help="mostra o plano sem acessar sites nem gravar")
