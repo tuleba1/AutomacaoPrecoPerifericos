@@ -11,7 +11,7 @@ import importlib
 import re
 import unicodedata
 
-GRUPOS = ("perifericos", "hardware", "monitores")
+GRUPOS = ("perifericos", "hardware", "monitores", "notebooks")
 
 # canonico -> (grupo, aliases ja normalizados por normalizar_slug)
 _DEFINICOES: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -32,6 +32,7 @@ _DEFINICOES: dict[str, tuple[str, tuple[str, ...]]] = {
     "fonte": ("hardware", ("fontes", "psu")),
     "gabinete": ("hardware", ("gabinetes", "case")),
     "monitores-gamer": ("monitores", ("monitor", "monitores")),
+    "notebook": ("notebooks", ("notebooks", "laptop", "laptops")),
 }
 
 # "perifericos"/"periferico" sao meta-tipos (nunca coletados como categoria)

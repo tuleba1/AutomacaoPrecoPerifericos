@@ -5,11 +5,13 @@ except ImportError:
 
 from .hardware import PichauHardwareTemplate
 from .monitores import PichauMonitoresTemplate
+from .notebooks import PichauNotebooksTemplate
 from .perifericos import PichauPerifericosTemplate
 
 __all__ = [
     "PichauScraper",
     "PichauHardwareTemplate",
     "PichauMonitoresTemplate",
+    "PichauNotebooksTemplate",
     "PichauPerifericosTemplate",
 ]

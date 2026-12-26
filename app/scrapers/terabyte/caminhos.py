@@ -24,7 +24,25 @@ CAMINHOS: dict[str, str | None] = {
     "fonte": "/fontes",
     "gabinete": "/gabinetes",
     "monitores-gamer": "/monitores",  # inclui alguns itens nao-monitor (TV, lightbar)
+    "notebook": "/notebooks",  # verificado 22/12/2026 (Playwright): mesma URL final, cards .product-item
 }
+
+# Caminhos alternativos (busca), usados so quando o principal falha (404, sem cards, redirecionado).
+# Produtos vindos de uma alternativa passam sempre por nome_pertence_a_categoria.
+# a busca devolve notebooks e alguns itens nao-notebook (monitor portatil, tablet): filtro de nome obrigatorio
+ALTERNATIVAS: dict[str, tuple[str, ...]] = {
+    "notebook": ("/busca?str=notebook",),
+}
+
+
+def caminhos_candidatos(canonico: str) -> list[str]:
+    """Caminho principal + alternativas, sem None e sem duplicatas (ordem preservada)."""
+    saida: list[str] = []
+    for caminho in (CAMINHOS.get(canonico), *ALTERNATIVAS.get(canonico, ())):
+        if caminho and caminho not in saida:
+            saida.append(caminho)
+    return saida
+
 
 def caminho_categoria(canonico: str) -> str | None:
     """Caminho completo (a partir da raiz da loja) do tipo canonico, ou None."""

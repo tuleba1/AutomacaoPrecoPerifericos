@@ -43,6 +43,7 @@ RELEVANCIA_NOME: dict[str, re.Pattern[str]] = {
     "fonte": re.compile(r"^fontes?\b"),
     "gabinete": re.compile(r"^gabinetes?\b"),
     "monitores-gamer": re.compile(r"^monitor(es)?\b"),
+    "notebook": re.compile(r"^(notebooks?|laptops?|macbooks?|chromebooks?|ultrabooks?)\b"),
 }  # categorias sem regra (ex.: acessorios) nao sao filtradas
 
 # Categorias em que o scraper descarta "fora_da_categoria" (so as comprovadas por amostra real).
@@ -58,6 +59,9 @@ CATEGORIAS_COM_FILTRO_SCRAPER: frozenset[str] = frozenset(
         "fonte",
         "gabinete",
         "monitores-gamer",
+        # amostra real de 22/12/2026 (Kabum, Pichau e Terabyte, 307 nomes): os 120 rejeitados eram todos
+        # acessorios, memorias, tablets ou monitores; nenhum notebook verdadeiro foi descartado
+        "notebook",
     }
 )
 
@@ -92,9 +96,12 @@ TIPO_PALAVRA: dict[str, re.Pattern[str]] = {
     "fonte": re.compile(r"\bfontes?\b"),
     "gabinete": re.compile(r"\bgabinetes?\b"),
     "monitores-gamer": re.compile(r"\bmonitor(es)?\b"),
+    "notebook": re.compile(
+        r"\b(notebooks?|laptops?|macbooks?|chromebooks?|ultrabooks?|galaxy books?\d*)\b"
+    ),
 }
 JANELA_PALAVRAS = 3
-JANELA_ILIMITADA = frozenset({"monitores-gamer", "processador", "teclado"})  # marca/modelo antes do tipo
+JANELA_ILIMITADA = frozenset({"monitores-gamer", "processador", "teclado", "notebook"})  # marca/modelo antes do tipo
 
 PALAVRAS_ACESSORIO = frozenset(
     {
@@ -109,23 +116,47 @@ PALAVRAS_ACESSORIO = frozenset(
 )
 # palavras que deixam de ser acessorio quando sao o proprio tipo/forma aceita da categoria
 # palavras que so sao acessorio em certas categorias (ex.: "Fonte Monitor LG 12V")
+_ACESSORIOS_NOTEBOOK = frozenset(
+    {
+        "suporte", "base", "cooler", "carregador", "fonte", "fontes", "bateria", "mochila", "capa",
+        "bolsa", "maleta", "sleeve", "pelicula", "adaptador", "cabo", "dock", "docking",
+    }
+)
 _ACESSORIO_POR_CATEGORIA = {
     "monitores-gamer": {"fonte", "fontes"},
     "processador": {"fonte", "fontes"},
+    # acessorios de notebook; outro tipo de produto no nome ("Mouse Sem Fio Notebook") nao e notebook.
+    # "teclado" e "tela" ficam de fora: aparecem em specs de notebooks reais
+    "notebook": _ACESSORIOS_NOTEBOOK | {"mouse", "mouses", "headset", "headsets", "fone", "fones", "webcam", "monitor", "monitores"},
     # kit de memoria nao pode vir junto de outro tipo de hardware
     "memoria": {"processador", "processadores", "gabinete", "gabinetes"},
 }
-_CONFLITO_DE_TIPO = {"memoria": _ACESSORIO_POR_CATEGORIA["memoria"]}
+# "base"/"fonte" podem ser especificacao de notebook real ("Notebook ... Base 16GB"); so conflitam
+# na regra secundaria (nome nao comeca por notebook), onde continuam proibidas.
+_AMBIGUAS_NOTEBOOK = frozenset({"base", "fonte", "fontes"})
+_CONFLITO_DE_TIPO = {
+    "memoria": _ACESSORIO_POR_CATEGORIA["memoria"],
+    "notebook": _ACESSORIOS_NOTEBOOK - _AMBIGUAS_NOTEBOOK,
+}
+# Outro tipo de produto no INICIO do nome ("Memoria Notebook Hiksemi 4GB"): na regra secundaria nao e
+# notebook. So no inicio, pois "SSD"/"Memoria" aparecem como especificacao em notebooks reais.
+_OUTRO_TIPO_NO_INICIO = {
+    "notebook": re.compile(r"^(memorias?|tablets?|estacao|ssd|hd|hdd|monitor(es)?|caneta)\b"),
+}
 _LIBERADAS_POR_CATEGORIA = {
     "memoria": {"kit"},
     "placa-mae": {"placa"},
     "placa-de-video": {"placa"},
+    "notebook": {"notebook"},
 }
 
 
 def _aceita_pela_regra_secundaria(categoria: str, nome_normalizado: str) -> bool:
     tipo = TIPO_PALAVRA.get(categoria)
     if tipo is None:
+        return False
+    outro_tipo = _OUTRO_TIPO_NO_INICIO.get(categoria)
+    if outro_tipo is not None and outro_tipo.search(nome_normalizado):
         return False
     palavras = nome_normalizado.split()
     proibidas = (PALAVRAS_ACESSORIO | _ACESSORIO_POR_CATEGORIA.get(categoria, set())) - _LIBERADAS_POR_CATEGORIA.get(categoria, set())

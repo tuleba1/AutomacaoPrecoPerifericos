@@ -102,7 +102,8 @@ _PREFIXOS_TIPO = (
     "soundbar", "soundbars", "acessorio", "acessorios",
     "processador", "processadores", "cpu", "placa mae", "placas mae", "placa de video",
     "placas de video", "gpu", "memoria", "memorias", "memoria ram", "hd", "hdd", "ssd",
-    "fonte", "fontes", "gabinete", "gabinetes", "monitor", "monitores", "smart tv",
+    "fonte", "fontes", "gabinete", "gabinetes", "monitor", "monitores",
+    "notebook", "notebooks", "laptop", "laptops", "smart tv",
     "lightbar", "suporte", "kit", "combo", "case", "cases", "filtro de linha",
 )
 _QUALIFICADORES = (

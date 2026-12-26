@@ -45,8 +45,12 @@ def _tipos_para_inserir() -> list[tuple[str, str]]:
         ("acessórios", "perifericos"),
         ("periferico", "perifericos"),
         ("perifericos", "perifericos"),
-        # Monitores (template ainda não existe no projeto hoje)
+        # Monitores
         ("monitores-gamer", "monitores"),
+        # Notebooks
+        ("notebook", "notebooks"),
+        ("notebooks", "notebooks"),
+        ("laptop", "notebooks"),
         # Hardware
         ("processador", "hardware"),
         ("processadores", "hardware"),

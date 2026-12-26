@@ -24,7 +24,25 @@ CAMINHOS: dict[str, str | None] = {
     "fonte": "/hardware/fonte",
     "gabinete": "/hardware/gabinete",
     "monitores-gamer": "/monitores",
+    "notebook": "/notebooks",  # verificado 22/12/2026: HTTP 200, mesma URL final, cards SSR com "Notebook ..."
 }
+
+# Caminhos alternativos (busca), usados so quando o principal falha (404, sem cards, redirecionado).
+# Produtos vindos de uma alternativa passam sempre por nome_pertence_a_categoria.
+# a busca renderiza os cards no HTML (SSR), mas mistura acessorios ("Memoria Notebook"): filtro de nome obrigatorio
+ALTERNATIVAS: dict[str, tuple[str, ...]] = {
+    "notebook": ("/search?q=notebook",),
+}
+
+
+def caminhos_candidatos(canonico: str) -> list[str]:
+    """Caminho principal + alternativas, sem None e sem duplicatas (ordem preservada)."""
+    saida: list[str] = []
+    for caminho in (CAMINHOS.get(canonico), *ALTERNATIVAS.get(canonico, ())):
+        if caminho and caminho not in saida:
+            saida.append(caminho)
+    return saida
+
 
 def caminho_categoria(canonico: str) -> str | None:
     """Caminho completo (a partir da raiz da loja) do tipo canonico, ou None."""
