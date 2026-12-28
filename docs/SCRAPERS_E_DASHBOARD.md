@@ -251,7 +251,7 @@ SCRAPER_HEADLESS=true
 Para testar a conexão:
 
 ```powershell
-.\.venv\Scripts\python.exe tests\test_connection.py
+.\.venv\Scripts\python.exe -m tests.test_connection
 ```
 
 ### 4.2 Preparar o banco DEV (uma vez, ou após um banco novo)
@@ -303,6 +303,8 @@ Fluxo antigo, por site (usa `SITES_ENABLED` quando não há `--site`):
 ```powershell
 .\.venv\Scripts\python.exe main.py --site pichau
 ```
+
+Algo falhou ou veio errado? Siga o passo a passo em [DEBUG.md](DEBUG.md).
 
 ### 4.4 Abrir o dashboard
 
@@ -370,6 +372,8 @@ Na primeira execução, o Windows às vezes bloqueia uma DLL do SQLAlchemy ("App
 ---
 
 ## 6. API: referência
+
+Para uma explicação do que a API faz e das regras por trás dos resultados, veja [API.md](API.md).
 
 Base: `http://127.0.0.1:8000`. Todas as rotas são `GET` e respondem em JSON. Parâmetros inválidos retornam **422**; recursos inexistentes, **404**.
 
@@ -564,6 +568,8 @@ Serve o dashboard (`web/index.html`, `app.js`, `styles.css`).
 O `docker-compose.yml` sobe quatro serviços: **`coletor-kabum`**, **`coletor-pichau`** e **`coletor-terabyte`** (uma imagem e um agendador por loja, cada um com `SITE`, `HORA` e `DIAS` próprios; coletam todas as categorias ativas da sua loja) e **`api`** (API + dashboard). O PostgreSQL de PROD fica **fora** do compose.
 
 ### 10.1 Pré-requisitos
+
+Ainda não tem o banco no Docker? Siga antes o [BANCO_DOCKER.md](BANCO_DOCKER.md).
 
 - Docker e Docker Compose v2 **>= 2.24** (o `env_file` com `required: false` exige; em versão anterior troque o bloco por `env_file: stack.env` ou `.env.prod`).
 - Um PostgreSQL de PROD acessível pelo container, com um banco **vazio ou já preparado** (nunca `pcprice_Dev`).
