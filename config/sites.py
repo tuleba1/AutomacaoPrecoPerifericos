@@ -99,7 +99,7 @@ def pegar_site(nome_site: str) -> SiteConfig:
     disponiveis = ", ".join(sites_disponiveis())
     detalhe = f" DisponÃ­veis: {disponiveis}" if disponiveis else ""
     raise KeyError(
-        f"Site '{nome_site}' nÃ£o estÃ¡ cadastrado em public.sites e nenhuma variÃ¡vel {prefixo}_URL foi definida.{detalhe}"
+        f"Site '{nome_site}' não está cadastrado em public.sites e nenhuma variável {prefixo}_URL foi definida.{detalhe}"
     )
 
 
@@ -115,9 +115,9 @@ def sites_habilitados() -> list[SiteConfig]:
 
     if desconhecidos:
         disponiveis = ", ".join(sites_disponiveis())
-        detalhe = f" DisponÃ­veis: {disponiveis}" if disponiveis else ""
+        detalhe = f" Disponí­veis: {disponiveis}" if disponiveis else ""
         raise ValueError(
-            f"SITES_ENABLED contÃ©m sites invÃ¡lidos: {desconhecidos}.{detalhe}"
+            f"SITES_ENABLED contém sites inválidos: {desconhecidos}.{detalhe}"
         )
 
     return sites
